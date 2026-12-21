@@ -64,9 +64,11 @@ public static class ForumPromptBuilder
                      || string.Equals(m.Sender, "ai", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        var recentMessages = turnLimit > 0 && dialogueMessages.Count > turnLimit
-            ? dialogueMessages.Skip(dialogueMessages.Count - turnLimit).ToList()
-            : dialogueMessages;
+        var recentMessages = turnLimit == 0
+            ? []
+            : dialogueMessages.Count > turnLimit
+                ? dialogueMessages.Skip(dialogueMessages.Count - turnLimit).ToList()
+                : dialogueMessages;
 
         var recentBlock = recentMessages.Count > 0
             ? string.Join("\n\n", recentMessages.Select(m =>

@@ -99,11 +99,10 @@ public static class OwnershipMerger
 
         var acceptedNodes = nodes.Where(n => n.Status == TrilogusNodeStatus.Accepted).ToList();
         var acceptedEdges = edges.Where(e => e.Status == TrilogusNodeStatus.Accepted).ToList();
-        var nodeMap = acceptedNodes.ToDictionary(n => n.Id, StringComparer.Ordinal);
+        var nodeMap = ToSafeDictionary(acceptedNodes, n => n.Id);
 
         // --- 1) Rationales (Trilogus owned; base-only RAT preserved safely) ---
-        var baseRatMap = (baseDocument?.Rationales ?? [])
-            .ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var baseRatMap = ToSafeDictionary(baseDocument?.Rationales, r => r.Id);
 
         var mergedRationales = new List<RationaleNode>();
         var seenRatIds = new HashSet<string>(StringComparer.Ordinal);
@@ -170,8 +169,7 @@ public static class OwnershipMerger
 
         // --- 3) Journeys (Hybrid: Trilogus updates title/desc/appends initialStates; ReqPipeline owns steps[]) ---
         var draftInitStates = glossaryDraft?.JourneyInitialStates ?? new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
-        var baseJourneysMap = (baseDocument?.Journeys ?? [])
-            .ToDictionary(j => j.Id, StringComparer.Ordinal);
+        var baseJourneysMap = ToSafeDictionary(baseDocument?.Journeys, j => j.Id);
 
         var mergedJourneys = new List<UserJourney>();
         var seenJourneyIds = new HashSet<string>(StringComparer.Ordinal);
@@ -231,8 +229,7 @@ public static class OwnershipMerger
         }
 
         // --- 4) Achievement Criteria (Hybrid + TS distillation; ReqPipeline owns linkedCompositeIds & manualVerificationNote) ---
-        var baseAcMap = (baseDocument?.AchievementCriteria ?? [])
-            .ToDictionary(a => a.Id, StringComparer.Ordinal);
+        var baseAcMap = ToSafeDictionary(baseDocument?.AchievementCriteria, a => a.Id);
 
         var mergedAcs = new List<AchievementCriterion>();
         var seenAcIds = new HashSet<string>(StringComparer.Ordinal);
@@ -449,6 +446,21 @@ public static class OwnershipMerger
         }
 
         return found;
+    }
+
+    private static Dictionary<string, T> ToSafeDictionary<T>(
+        IEnumerable<T>? items,
+        Func<T, string?> idSelector)
+    {
+        if (items is null)
+        {
+            return new Dictionary<string, T>(StringComparer.Ordinal);
+        }
+
+        return items
+            .Where(item => item is not null && !string.IsNullOrWhiteSpace(idSelector(item)))
+            .GroupBy(item => idSelector(item)!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
     }
 
     private static T DeepClone<T>(T source)

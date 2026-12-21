@@ -324,4 +324,28 @@ public sealed class OwnershipMergerAndGoldenTests
         var r5 = OwnershipMerger.BuildOrMerge(preset.Workspace, null, baseDoc, new OwnershipMergeOptions { AutoBumpMinorVersionWhenUnchanged = true });
         Assert.Equal("0.2.0", r5.Document.DocumentVersion);
     }
+
+    [Fact]
+    public void RoundTripMerge_HandlesDuplicateIdsInBaseDocumentWithoutThrowing()
+    {
+        var preset = BuiltInPresets.CreateGarbagePreset();
+        var baseDoc = BuiltInPresets.CreateSampleBaseReqPipelineDocument();
+
+        // Inject duplicate IDs across Rationales, Journeys, and AchievementCriteria (plus an empty ID)
+        baseDoc.Rationales.Add(new RationaleNode { Id = "RAT-001", Title = "重複RAT", Description = "重複" });
+        baseDoc.Rationales.Add(new RationaleNode { Id = "", Title = "空RAT", Description = "空" });
+        baseDoc.Journeys.Add(new UserJourney { Id = "JRN-001", Title = "重複JRN" });
+        baseDoc.AchievementCriteria.Add(new AchievementCriterion
+        {
+            Id = "AC-001",
+            RationaleId = "RAT-001",
+            Title = "重複AC"
+        });
+
+        var result = OwnershipMerger.BuildOrMerge(preset.Workspace, glossaryDraft: null, baseDocument: baseDoc);
+
+        Assert.NotNull(result.Document);
+        Assert.True(result.Metadata.IsMergeMode);
+        Assert.Contains(result.Document.AchievementCriteria, a => a.Id == "AC-001" && a.LinkedCompositeIds.Contains("REQ-001"));
+    }
 }

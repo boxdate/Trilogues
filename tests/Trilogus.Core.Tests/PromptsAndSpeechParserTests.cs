@@ -104,4 +104,17 @@ public sealed class PromptsAndSpeechParserTests
         Assert.Single(plain.Blocks);
         Assert.Equal(ForumSpeakerKind.Unknown, plain.Blocks[0].Speaker);
     }
+
+    [Fact]
+    public void ForumPromptBuilder_MaxRecentTurnsZero_OmitsAllDialogueHistory()
+    {
+        var ws = BuiltInPresets.CreateGarbagePreset().Workspace;
+        Assert.NotEmpty(ws.Messages);
+
+        var prompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Both, ws, maxRecentTurns: 0);
+
+        Assert.Contains("[RECENT_CHAT]\n(なし)", prompt);
+        Assert.DoesNotContain("ゴミ捨ての度に調べる必要がない状態にしたいんだよね", prompt);
+        Assert.DoesNotContain("前夜20時までに翌日のゴミ種類が分かる体験", prompt);
+    }
 }
