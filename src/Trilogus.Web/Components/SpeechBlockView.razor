@@ -1,0 +1,42 @@
+@{
+    var parsed = ForumSpeechParser.Parse(Text);
+}
+
+@if (parsed.Blocks.Count == 0)
+{
+    <div class="speech-text">@Text</div>
+}
+else
+{
+    @foreach (var block in parsed.Blocks)
+    {
+        var blockClass = block.Speaker switch
+        {
+            ForumSpeakerKind.Cicero => "speech-block cicero",
+            ForumSpeakerKind.Cato => "speech-block cato",
+            ForumSpeakerKind.PoAsk => "speech-block po-ask",
+            _ => "speech-block"
+        };
+
+        var speakerLabel = block.Speaker switch
+        {
+            ForumSpeakerKind.Cicero => "キケロ",
+            ForumSpeakerKind.Cato => "カトー",
+            ForumSpeakerKind.PoAsk => "POへ",
+            _ => null
+        };
+
+        <div class="@blockClass">
+            @if (!string.IsNullOrEmpty(speakerLabel))
+            {
+                <div class="speech-speaker">@speakerLabel</div>
+            }
+            <div class="speech-text">@block.Body</div>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+}

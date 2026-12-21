@@ -1,0 +1,199 @@
+@if (IsOpen)
+{
+    <div class="modal-backdrop" @onclick="OnClose">
+        <div class="modal-panel" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2 class="modal-title">@(IsEditMode ? $"ノード編集 ({EditingNode!.Id})" : "ノード追加")</h2>
+                <button type="button" class="btn btn-compact" @onclick="OnClose">閉じる</button>
+            </div>
+
+            <div class="modal-body">
+                <div class="form-field">
+                    <label for="nodeKindSelect">レーン種別</label>
+                    <select id="nodeKindSelect" class="select-control" @bind="_kind" disabled="@IsEditMode">
+                        <option value="@TrilogusNodeKind.Wish">RAT 要望</option>
+                        <option value="@TrilogusNodeKind.JourneyStep">JRN 体験</option>
+                        <option value="@TrilogusNodeKind.UserStory">US ストーリー</option>
+                        <option value="@TrilogusNodeKind.AchievementCriterion">AC 達成基準</option>
+                        <option value="@TrilogusNodeKind.TestViewpoint">TV 根拠観点</option>
+                        <option value="@TrilogusNodeKind.TestSpec">TS 根拠BDD</option>
+                    </select>
+                </div>
+
+                <div class="form-field">
+                    <label for="nodeTitleInput">タイトル</label>
+                    <input id="nodeTitleInput" class="input-control" @bind="_title" />
+                </div>
+
+                <div class="form-field">
+                    <label for="nodeDescInput">詳細説明</label>
+                    <textarea id="nodeDescInput" class="textarea-control" rows="3" @bind="_description"></textarea>
+                </div>
+
+                @if (_kind == TrilogusNodeKind.Wish)
+                {
+                    <div class="form-field">
+                        <label for="nodeStakeholderInput">ステークホルダー</label>
+                        <input id="nodeStakeholderInput" class="input-control" @bind="_stakeholder" />
+                    </div>
+                }
+
+                <div class="form-field">
+                    <label for="nodeParentSelect">上流親ノード</label>
+                    <select id="nodeParentSelect" class="select-control" @bind="_parentNodeId">
+                        <option value="">接続なし</option>
+                        @foreach (var candidate in ExistingNodes.Where(n => !string.Equals(n.Id, EditingNode?.Id, StringComparison.Ordinal)))
+                        {
+                            <option value="@candidate.Id">@candidate.Id: @TrimTitle(candidate.Title)</option>
+                        }
+                    </select>
+                </div>
+
+                @if (_kind is TrilogusNodeKind.AchievementCriterion or TrilogusNodeKind.TestViewpoint or TrilogusNodeKind.TestSpec)
+                {
+                    <div class="form-field">
+                        <label for="nodeTagsInput">ViewpointTags（カンマ区切り）</label>
+                        <input id="nodeTagsInput" class="input-control" @bind="_tagsInput" placeholder="Boundary, Exception" />
+                    </div>
+                }
+
+                @if (_kind == TrilogusNodeKind.TestSpec)
+                {
+                    <div class="form-field">
+                        <label for="nodeGivenInput">GIVEN</label>
+                        <input id="nodeGivenInput" class="input-control" @bind="_bddGiven" />
+                    </div>
+                    <div class="form-field">
+                        <label for="nodeWhenInput">WHEN</label>
+                        <input id="nodeWhenInput" class="input-control" @bind="_bddWhen" />
+                    </div>
+                    <div class="form-field">
+                        <label for="nodeThenInput">THEN</label>
+                        <input id="nodeThenInput" class="input-control" @bind="_bddThen" />
+                    </div>
+                }
+
+                @if (!string.IsNullOrEmpty(_validationError))
+                {
+                    <div class="form-error">@_validationError</div>
+                }
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn" @onclick="OnClose">キャンセル</button>
+                <button type="button" class="btn btn-primary" @onclick="SubmitAsync">保存</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public bool IsOpen { get; set; }
+
+    [Parameter]
+    public TrilogusNode? EditingNode { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<TrilogusNode> ExistingNodes { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<TrilogusEdge> ExistingEdges { get; set; } = [];
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback<NodeEditRequest> OnSave { get; set; }
+
+    private bool IsEditMode => EditingNode is not null;
+    private bool _wasOpen;
+    private string? _loadedNodeId;
+
+    private TrilogusNodeKind _kind = TrilogusNodeKind.AchievementCriterion;
+    private string _title = string.Empty;
+    private string _description = string.Empty;
+    private string _stakeholder = string.Empty;
+    private string _parentNodeId = string.Empty;
+    private string _tagsInput = string.Empty;
+    private string _bddGiven = string.Empty;
+    private string _bddWhen = string.Empty;
+    private string _bddThen = string.Empty;
+    private string? _validationError;
+
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && (!_wasOpen || !string.Equals(_loadedNodeId, EditingNode?.Id, StringComparison.Ordinal)))
+        {
+            LoadFields();
+            _loadedNodeId = EditingNode?.Id;
+        }
+
+        _wasOpen = IsOpen;
+    }
+
+    private void LoadFields()
+    {
+        _validationError = null;
+        if (EditingNode is not null)
+        {
+            _kind = EditingNode.Kind;
+            _title = EditingNode.Title;
+            _description = EditingNode.Description;
+            _stakeholder = EditingNode.Stakeholder ?? string.Empty;
+            _tagsInput = EditingNode.ViewpointTags is { Count: > 0 }
+                ? string.Join(", ", EditingNode.ViewpointTags)
+                : string.Empty;
+            _bddGiven = EditingNode.Bdd?.Given ?? string.Empty;
+            _bddWhen = EditingNode.Bdd?.When ?? string.Empty;
+            _bddThen = EditingNode.Bdd?.Then ?? string.Empty;
+            _parentNodeId = ExistingEdges
+                .FirstOrDefault(e => string.Equals(e.Target, EditingNode.Id, StringComparison.Ordinal))
+                ?.Source ?? string.Empty;
+        }
+        else
+        {
+            _kind = TrilogusNodeKind.AchievementCriterion;
+            _title = string.Empty;
+            _description = string.Empty;
+            _stakeholder = string.Empty;
+            _parentNodeId = string.Empty;
+            _tagsInput = string.Empty;
+            _bddGiven = string.Empty;
+            _bddWhen = string.Empty;
+            _bddThen = string.Empty;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            _validationError = "タイトルを入力してください。";
+            return;
+        }
+
+        var tags = _tagsInput
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+
+        var request = new NodeEditRequest
+        {
+            ExistingNodeId = EditingNode?.Id,
+            Kind = _kind,
+            Title = _title,
+            Description = _description,
+            Stakeholder = _stakeholder,
+            ParentNodeId = string.IsNullOrWhiteSpace(_parentNodeId) ? null : _parentNodeId,
+            ViewpointTags = tags,
+            Bdd = _kind == TrilogusNodeKind.TestSpec
+                ? new BddSpec { Given = _bddGiven, When = _bddWhen, Then = _bddThen }
+                : null
+        };
+
+        await OnSave.InvokeAsync(request);
+    }
+
+    private static string TrimTitle(string title) =>
+        title.Length > 34 ? title[..34] + "…" : title;
+}

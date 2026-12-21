@@ -1,0 +1,214 @@
+@inject WorkspaceStateService State
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<section class="forum-pane" aria-label="LOGUS 対話広場">
+    <div class="forum-header">
+        <h2 class="forum-title">LOGUS</h2>
+        <div class="forum-participants">
+            <span class="participant-cicero">キケロ</span>
+            <span class="participant-cato">カトー</span>
+            <span class="participant-po">PO</span>
+        </div>
+    </div>
+
+    <div class="rag-section">
+        <button type="button" class="rag-toggle" @onclick="ToggleRag" aria-expanded="@_ragExpanded">
+            <span>既存業務ルール</span>
+            <span class="rag-count">@State.Workspace.RagSnippets.Count 件 @(_ragExpanded ? "−" : "+")</span>
+        </button>
+        @if (_ragExpanded)
+        {
+            <div class="rag-body">
+                <textarea class="textarea-control rag-textarea"
+                          value="@_ragDraft"
+                          @onchange="OnRagChangedAsync"
+                          placeholder="1行ごとに業務ルールや前提を入力"></textarea>
+            </div>
+        }
+    </div>
+
+    <div class="chat-log" @ref="_chatLogRef">
+        @foreach (var msg in State.Workspace.Messages)
+        {
+            var senderClass = msg.Sender.ToLowerInvariant() switch
+            {
+                "po" => "po",
+                "ai" => "ai",
+                _ => "system"
+            };
+
+            <div class="chat-entry @senderClass">
+                <div class="chat-sender">@GetSenderLabel(msg)</div>
+                <div class="chat-body">
+                    @if (senderClass == "ai")
+                    {
+                        <SpeechBlockView Text="@msg.Text" />
+                    }
+                    else
+                    {
+                        @SanitizePlainText(msg.Text)
+                    }
+                </div>
+            </div>
+        }
+
+        @if (State.IsBusy && !string.IsNullOrWhiteSpace(State.BusyStatusText))
+        {
+            <div class="busy-indicator">@State.BusyStatusText</div>
+        }
+    </div>
+
+    <div class="chat-composer">
+        <textarea class="textarea-control composer-textarea"
+                  @ref="_composerRef"
+                  @bind="_draftInput"
+                  @bind:event="oninput"
+                  disabled="@State.IsBusy"
+                  placeholder="要望・論点を入力（Ctrl+Enter で議論送信）"></textarea>
+
+        <div class="composer-actions">
+            <button type="button" class="btn btn-primary" disabled="@State.IsBusy" @onclick="() => SendDiscussionAsync(ForumPromptMode.Both)">議論</button>
+            <button type="button" class="btn btn-cicero" disabled="@State.IsBusy" @onclick="() => SendDiscussionAsync(ForumPromptMode.Cicero)">キケロ</button>
+            <button type="button" class="btn btn-cato" disabled="@State.IsBusy" @onclick="() => SendDiscussionAsync(ForumPromptMode.Cato)">カトー</button>
+            @if (State.IsBusy)
+            {
+                <button type="button" class="btn btn-cato" @onclick="State.CancelOngoingRequest">中断</button>
+            }
+            <button type="button" class="btn btn-brass btn-extract" disabled="@State.IsBusy" @onclick="ExtractMapAsync">マップ抽出</button>
+        </div>
+    </div>
+</section>
+
+@code {
+    private ElementReference _chatLogRef;
+    private ElementReference _composerRef;
+    private DotNetObjectReference<LogusForumPane>? _dotNetRef;
+    private bool _composerRegistered;
+    private bool _ragExpanded;
+    private string _ragDraft = string.Empty;
+    private string _draftInput = string.Empty;
+    private int _lastMessageCount;
+
+    protected override void OnInitialized()
+    {
+        SyncRagDraft();
+        State.OnChange += HandleStateChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_composerRegistered)
+        {
+            _dotNetRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("trilogusInterop.registerCtrlEnterHandler", _composerRef, _dotNetRef, nameof(OnCtrlEnterAsync));
+            _composerRegistered = true;
+        }
+
+        var currentCount = State.Workspace.Messages.Count;
+        if (firstRender || currentCount != _lastMessageCount)
+        {
+            _lastMessageCount = currentCount;
+            await JS.InvokeVoidAsync("trilogusInterop.scrollToBottom", _chatLogRef);
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnCtrlEnterAsync()
+    {
+        if (State.IsBusy)
+        {
+            return;
+        }
+
+        await SendDiscussionAsync(ForumPromptMode.Both);
+    }
+
+    private void ToggleRag()
+    {
+        _ragExpanded = !_ragExpanded;
+        if (_ragExpanded)
+        {
+            SyncRagDraft();
+        }
+    }
+
+    private async Task OnRagChangedAsync(ChangeEventArgs e)
+    {
+        _ragDraft = e.Value?.ToString() ?? string.Empty;
+        await State.UpdateRagTextAsync(_ragDraft);
+    }
+
+    private async Task SendDiscussionAsync(ForumPromptMode mode)
+    {
+        var text = _draftInput;
+        _draftInput = string.Empty;
+        await State.SendDiscussionAsync(mode, text);
+    }
+
+    private async Task ExtractMapAsync()
+    {
+        await State.ExtractMapPatchAsync();
+    }
+
+    private void HandleStateChanged()
+    {
+        SyncRagDraft();
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void SyncRagDraft()
+    {
+        _ragDraft = string.Join('\n', State.Workspace.RagSnippets);
+    }
+
+    private static string GetSenderLabel(TrilogusChatMessage msg)
+    {
+        if (string.Equals(msg.Sender, "po", StringComparison.OrdinalIgnoreCase))
+        {
+            return "PO";
+        }
+
+        if (string.Equals(msg.Sender, "ai", StringComparison.OrdinalIgnoreCase))
+        {
+            return ForumSpeechParser.DetectSpeakerSummary(msg.Text) switch
+            {
+                ForumSpeakerSummary.CiceroOnly => "キケロ",
+                ForumSpeakerSummary.CatoOnly => "カトー",
+                _ => "キケロ・カトー"
+            };
+        }
+
+        return "システム";
+    }
+
+    private static string SanitizePlainText(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        return text.Replace("🏛️ ", string.Empty, StringComparison.Ordinal)
+                   .Replace("🏛️", string.Empty, StringComparison.Ordinal)
+                   .Trim();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        State.OnChange -= HandleStateChanged;
+        if (_composerRegistered)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("trilogusInterop.unregisterCtrlEnterHandler", _composerRef);
+            }
+            catch (JSDisconnectedException)
+            {
+                // Ignore during teardown.
+            }
+        }
+
+        _dotNetRef?.Dispose();
+    }
+}

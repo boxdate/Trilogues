@@ -78,3 +78,6 @@
    - `AcTraceabilityAnalyzer` 相当の横展開影響（`AC-001 ↔ AC-002` の共有 `TERM-LC-002`）が検出されること。
 3. **UI フェーズのブラウザ確認（Phase 2 以降）**:
    - モック LLM 切替モードで、LOGUS 広場（キケロ＆カトー発言ブロック）表示 → 点線ノード承認 → 6 レーンハイライト → Export Bridge プレビュー＆プリフライト Error 0 件 → リロード後復元をブラウザ上で確認すること。
+
+- UI Design Rule: Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+- Before calling any UI phase done, run `npx github:AdrianKrebs/design-slop-cop <local-url>` against the running app and fix any AI-slop findings.

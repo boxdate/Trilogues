@@ -1,0 +1,140 @@
+@{
+    var cardClasses = BuildCardClasses();
+    var incoming = AllEdges.Where(e => string.Equals(e.Target, Node.Id, StringComparison.Ordinal)).ToList();
+    var outgoing = AllEdges.Where(e => string.Equals(e.Source, Node.Id, StringComparison.Ordinal)).ToList();
+}
+
+<article class="@cardClasses" @onclick="() => OnSelect.InvokeAsync(Node.Id)" data-node-id="@Node.Id">
+    <div class="card-top">
+        <span class="node-id">@Node.Id</span>
+        <div class="card-actions">
+            @if (Node.Status == TrilogusNodeStatus.Proposed)
+            {
+                <button type="button"
+                        class="btn btn-compact btn-brass"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => OnAccept.InvokeAsync(Node.Id)">承認</button>
+                <button type="button"
+                        class="btn btn-compact btn-cato"
+                        @onclick:stopPropagation="true"
+                        @onclick="() => OnReject.InvokeAsync(Node.Id)">却下</button>
+            }
+            <button type="button"
+                    class="btn btn-compact"
+                    @onclick:stopPropagation="true"
+                    @onclick="() => OnEdit.InvokeAsync(Node.Id)">編集</button>
+            <button type="button"
+                    class="btn btn-compact"
+                    @onclick:stopPropagation="true"
+                    @onclick="() => OnDelete.InvokeAsync(Node.Id)">削除</button>
+        </div>
+    </div>
+
+    <div class="node-title">@Node.Title</div>
+
+    @if (!string.IsNullOrWhiteSpace(Node.Description))
+    {
+        <div class="node-desc">@Node.Description</div>
+    }
+
+    @if (Node.Kind == TrilogusNodeKind.Wish && !string.IsNullOrWhiteSpace(Node.Stakeholder))
+    {
+        <div class="node-meta-line">対象: @Node.Stakeholder</div>
+    }
+
+    @if (Node.ViewpointTags is { Count: > 0 })
+    {
+        <div class="tags-row">
+            @foreach (var tag in Node.ViewpointTags)
+            {
+                <span class="tag-item">@tag</span>
+            }
+        </div>
+    }
+
+    @if (Node.Bdd is not null)
+    {
+        <div class="bdd-box">
+            <div class="bdd-row"><span class="bdd-kw">GIVEN</span><span>@Node.Bdd.Given</span></div>
+            <div class="bdd-row"><span class="bdd-kw">WHEN</span><span>@Node.Bdd.When</span></div>
+            <div class="bdd-row"><span class="bdd-kw">THEN</span><span>@Node.Bdd.Then</span></div>
+        </div>
+    }
+
+    @if (incoming.Count > 0 || outgoing.Count > 0)
+    {
+        <div class="links-row">
+            @foreach (var edge in incoming)
+            {
+                var valid = NodeMap.TryGetValue(edge.Source, out var srcNode)
+                    && SixLaneRules.IsAllowedTransition(srcNode.Kind, Node.Kind, edge.Relation);
+                <span class="@(valid ? "link-item" : "link-item invalid")">← @edge.Source</span>
+            }
+            @foreach (var edge in outgoing)
+            {
+                var valid = NodeMap.TryGetValue(edge.Target, out var tgtNode)
+                    && SixLaneRules.IsAllowedTransition(Node.Kind, tgtNode.Kind, edge.Relation);
+                <span class="@(valid ? "link-item" : "link-item invalid")">→ @edge.Target</span>
+            }
+        </div>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public TrilogusNode Node { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TrilogusEdge> AllEdges { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<string, TrilogusNode> NodeMap { get; set; } = new Dictionary<string, TrilogusNode>();
+
+    [Parameter]
+    public bool IsSelected { get; set; }
+
+    [Parameter]
+    public bool IsRelated { get; set; }
+
+    [Parameter]
+    public bool HasSelection { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnSelect { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnAccept { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnReject { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnEdit { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnDelete { get; set; }
+
+    private string BuildCardClasses()
+    {
+        var classes = new List<string> { "node-card" };
+        if (Node.Status == TrilogusNodeStatus.Proposed)
+        {
+            classes.Add("proposed");
+        }
+
+        if (IsSelected)
+        {
+            classes.Add("selected");
+        }
+        else if (IsRelated)
+        {
+            classes.Add("related");
+        }
+        else if (HasSelection)
+        {
+            classes.Add("dimmed");
+        }
+
+        return string.Join(' ', classes);
+    }
+}

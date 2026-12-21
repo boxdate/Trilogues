@@ -1,0 +1,158 @@
+﻿@page "/"
+@inject WorkspaceStateService State
+@implements IDisposable
+
+<PageTitle>Trilogus</PageTitle>
+
+<div class="studio-shell">
+    <header class="studio-header">
+        <h1 class="studio-title">Trilogus</h1>
+
+        <div class="header-controls">
+            <span class="llm-mode-label">@State.LlmModeName</span>
+
+            <select class="select-control"
+                    aria-label="プリセット切替"
+                    value="@State.ActivePresetKey"
+                    @onchange="OnPresetChangedAsync">
+                <option value="@BuiltInPresets.KeyGarbage">ゴミ出し案内アプリ</option>
+                <option value="@BuiltInPresets.KeyCafe">カフェのモバイルオーダー</option>
+                <option value="@BuiltInPresets.KeyEmpty">新規プロジェクト</option>
+            </select>
+
+            <button type="button" class="btn" @onclick="OpenAddNodeModal">ノード追加</button>
+            <button type="button" class="btn btn-primary" @onclick="OpenExportModal">Export</button>
+        </div>
+    </header>
+
+    <main class="studio-workspace">
+        <LogusForumPane />
+        <SixLaneCanvas OnEditNode="OpenEditNodeModal" OnOpenLintModal="OpenLintModal" />
+    </main>
+</div>
+
+<NodeEditorModal IsOpen="_nodeModalOpen"
+                 EditingNode="_editingNode"
+                 ExistingNodes="State.Workspace.Nodes"
+                 ExistingEdges="State.Workspace.Edges"
+                 OnClose="CloseNodeModal"
+                 OnSave="SaveNodeAsync" />
+
+@if (_lintModalOpen)
+{
+    <div class="modal-backdrop" @onclick="CloseLintModal">
+        <div class="modal-panel" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2 class="modal-title">6レーン整合性チェック</h2>
+                <button type="button" class="btn btn-compact" @onclick="CloseLintModal">閉じる</button>
+            </div>
+            <div class="modal-body">
+                @if (State.CanvasLintIssues.Count == 0)
+                {
+                    <p class="lint-clean-note">6レーンの遷移およびBDD必須項目に問題はありません。</p>
+                }
+                else
+                {
+                    <ul class="lint-issue-list">
+                        @foreach (var issue in State.CanvasLintIssues)
+                        {
+                            <li class="lint-issue-item">@issue.Message</li>
+                        }
+                    </ul>
+                }
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" @onclick="CloseLintModal">閉じる</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_exportModalOpen)
+{
+    <div class="modal-backdrop" @onclick="CloseExportModal">
+        <div class="modal-panel" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2 class="modal-title">Export Bridge</h2>
+                <button type="button" class="btn btn-compact" @onclick="CloseExportModal">閉じる</button>
+            </div>
+            <div class="modal-body">
+                <p class="lint-clean-note">
+                    ReqPipeline v2.3.1 向け JSON エクスポートおよびプリフライト検証 UI は Phase 3 で接続予定です。
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" @onclick="CloseExportModal">閉じる</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _nodeModalOpen;
+    private TrilogusNode? _editingNode;
+    private bool _lintModalOpen;
+    private bool _exportModalOpen;
+
+    protected override void OnInitialized()
+    {
+        State.OnChange += HandleStateChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await State.InitializeAsync();
+    }
+
+    private async Task OnPresetChangedAsync(ChangeEventArgs e)
+    {
+        var key = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(key))
+        {
+            await State.SwitchPresetAsync(key);
+        }
+    }
+
+    private void OpenAddNodeModal()
+    {
+        _editingNode = null;
+        _nodeModalOpen = true;
+    }
+
+    private void OpenEditNodeModal(string nodeId)
+    {
+        _editingNode = State.Workspace.Nodes.FirstOrDefault(n => string.Equals(n.Id, nodeId, StringComparison.Ordinal));
+        if (_editingNode is not null)
+        {
+            _nodeModalOpen = true;
+        }
+    }
+
+    private void CloseNodeModal()
+    {
+        _nodeModalOpen = false;
+        _editingNode = null;
+    }
+
+    private async Task SaveNodeAsync(NodeEditRequest request)
+    {
+        await State.SaveNodeAsync(request);
+        CloseNodeModal();
+    }
+
+    private void OpenLintModal() => _lintModalOpen = true;
+    private void CloseLintModal() => _lintModalOpen = false;
+
+    private void OpenExportModal() => _exportModalOpen = true;
+    private void CloseExportModal() => _exportModalOpen = false;
+
+    private void HandleStateChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        State.OnChange -= HandleStateChanged;
+    }
+}

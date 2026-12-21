@@ -1,0 +1,203 @@
+@inject WorkspaceStateService State
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@{
+    var nodeMap = State.Workspace.Nodes
+        .GroupBy(n => n.Id, StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+    var visibleLanes = GetVisibleLanes();
+    var hasSelection = !string.IsNullOrWhiteSpace(State.SelectedNodeId);
+    var issueCount = State.CanvasLintIssues.Count;
+}
+
+<section class="canvas-pane" aria-label="6レーンマップ">
+    <div class="canvas-toolbar">
+        <div class="toolbar-left">
+            <div class="segment-group" role="group" aria-label="表示レーン切替">
+                <button type="button"
+                        class="segment-btn @(State.LaneMode == LaneDisplayMode.All6 ? "active" : string.Empty)"
+                        @onclick="() => State.SetLaneMode(LaneDisplayMode.All6)">全 6</button>
+                <button type="button"
+                        class="segment-btn @(State.LaneMode == LaneDisplayMode.Core4 ? "active" : string.Empty)"
+                        @onclick="() => State.SetLaneMode(LaneDisplayMode.Core4)">引継 4</button>
+                <button type="button"
+                        class="segment-btn @(State.LaneMode == LaneDisplayMode.Evidence2 ? "active" : string.Empty)"
+                        @onclick="() => State.SetLaneMode(LaneDisplayMode.Evidence2)">根拠 2</button>
+            </div>
+
+            <button type="button"
+                    class="btn btn-toggle @(_showEdgeLines ? "active" : string.Empty)"
+                    aria-pressed="@_showEdgeLines"
+                    @onclick="ToggleEdgeLines">接続線</button>
+
+            <button type="button"
+                    class="lint-status-btn @(issueCount > 0 ? "has-issues" : string.Empty)"
+                    @onclick="() => OnOpenLintModal.InvokeAsync()">
+                @(issueCount == 0 ? "整合性 OK" : $"整合性警告 {issueCount}件")
+            </button>
+        </div>
+
+        @if (State.ProposedNodeCount > 0)
+        {
+            <div class="toolbar-right">
+                <div class="proposal-bar">
+                    <span class="proposal-count">未承認 @State.ProposedNodeCount 件</span>
+                    <button type="button" class="btn btn-compact btn-brass" @onclick="State.AcceptAllProposedAsync">すべて承認</button>
+                    <button type="button" class="btn btn-compact btn-cato" @onclick="State.RejectAllProposedAsync">すべて却下</button>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="lanes-board-wrap" @ref="_boardWrapRef">
+        <div class="lanes-board">
+            @for (var i = 0; i < visibleLanes.Count; i++)
+            {
+                var lane = visibleLanes[i];
+                if (State.LaneMode == LaneDisplayMode.All6 && i == 4)
+                {
+                    <div class="lane-divider" role="separator" aria-orientation="vertical"></div>
+                }
+
+                var laneNodes = State.Workspace.Nodes.Where(n => n.Kind == lane.Kind).ToList();
+
+                <div class="lane-col @(lane.Group == TrilogusLaneGroup.Evidence ? "evidence-lane" : string.Empty)" data-lane="@lane.Prefix">
+                    <div class="lane-header">
+                        <span class="lane-heading">@GetLaneHeading(lane.Kind)</span>
+                        <span class="lane-count">@laneNodes.Count</span>
+                    </div>
+                    <div class="lane-cards">
+                        @foreach (var node in laneNodes)
+                        {
+                            <NodeCard Node="node"
+                                      AllEdges="State.Workspace.Edges"
+                                      NodeMap="nodeMap"
+                                      IsSelected="@string.Equals(State.SelectedNodeId, node.Id, StringComparison.Ordinal)"
+                                      IsRelated="@State.RelatedNodeIds.Contains(node.Id)"
+                                      HasSelection="hasSelection"
+                                      OnSelect="State.ToggleSelectNode"
+                                      OnAccept="State.AcceptNodeAsync"
+                                      OnReject="State.RejectNodeAsync"
+                                      OnEdit="OnEditNode"
+                                      OnDelete="ConfirmDeleteNodeAsync" />
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+        <svg class="edge-overlay" @ref="_edgeSvgRef" aria-hidden="true"></svg>
+    </div>
+</section>
+
+@code {
+    [Parameter]
+    public EventCallback<string> OnEditNode { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpenLintModal { get; set; }
+
+    private ElementReference _boardWrapRef;
+    private ElementReference _edgeSvgRef;
+    private bool _showEdgeLines = true;
+
+    private sealed record EdgeLineDescriptor(
+        string Source,
+        string Target,
+        string State,
+        bool Proposed,
+        bool Invalid);
+
+    protected override void OnInitialized()
+    {
+        State.OnChange += HandleStateChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var descriptors = _showEdgeLines ? BuildEdgeDescriptors() : [];
+        await JS.InvokeVoidAsync("trilogusInterop.updateEdgeLines", _boardWrapRef, _edgeSvgRef, descriptors);
+    }
+
+    private void ToggleEdgeLines()
+    {
+        _showEdgeLines = !_showEdgeLines;
+    }
+
+    private List<EdgeLineDescriptor> BuildEdgeDescriptors()
+    {
+        var nodeMap = State.Workspace.Nodes
+            .GroupBy(n => n.Id, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var hasSelection = !string.IsNullOrWhiteSpace(State.SelectedNodeId);
+        var related = State.RelatedNodeIds;
+
+        var list = new List<EdgeLineDescriptor>(State.Workspace.Edges.Count);
+        foreach (var edge in State.Workspace.Edges)
+        {
+            if (!nodeMap.TryGetValue(edge.Source, out var srcNode)
+                || !nodeMap.TryGetValue(edge.Target, out var tgtNode))
+            {
+                continue;
+            }
+
+            var invalid = !SixLaneRules.IsAllowedTransition(srcNode.Kind, tgtNode.Kind, edge.Relation);
+            var proposed = edge.Status == TrilogusNodeStatus.Proposed
+                || srcNode.Status == TrilogusNodeStatus.Proposed
+                || tgtNode.Status == TrilogusNodeStatus.Proposed;
+
+            var edgeState = !hasSelection
+                ? "default"
+                : (related.Contains(edge.Source) && related.Contains(edge.Target) ? "active" : "dimmed");
+
+            list.Add(new EdgeLineDescriptor(edge.Source, edge.Target, edgeState, proposed, invalid));
+        }
+
+        return list;
+    }
+
+    private IReadOnlyList<TrilogusLaneMeta> GetVisibleLanes() => State.LaneMode switch
+    {
+        LaneDisplayMode.Core4 => SixLaneRules.Lanes.Where(l => l.Group == TrilogusLaneGroup.Core).ToList(),
+        LaneDisplayMode.Evidence2 => SixLaneRules.Lanes.Where(l => l.Group == TrilogusLaneGroup.Evidence).ToList(),
+        _ => SixLaneRules.Lanes
+    };
+
+    private static string GetLaneHeading(TrilogusNodeKind kind) => kind switch
+    {
+        TrilogusNodeKind.Wish => "RAT 要望",
+        TrilogusNodeKind.JourneyStep => "JRN 体験",
+        TrilogusNodeKind.UserStory => "US ストーリー",
+        TrilogusNodeKind.AchievementCriterion => "AC 達成基準",
+        TrilogusNodeKind.TestViewpoint => "TV 根拠観点",
+        TrilogusNodeKind.TestSpec => "TS 根拠BDD",
+        _ => string.Empty
+    };
+
+    private async Task ConfirmDeleteNodeAsync(string nodeId)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("trilogusInterop.confirmAction", $"ノード {nodeId} を削除しますか？");
+        if (confirmed)
+        {
+            await State.DeleteNodeAsync(nodeId);
+        }
+    }
+
+    private void HandleStateChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        State.OnChange -= HandleStateChanged;
+        try
+        {
+            await JS.InvokeVoidAsync("trilogusInterop.disposeEdgeLines", _boardWrapRef);
+        }
+        catch (JSDisconnectedException)
+        {
+            // Ignore during teardown.
+        }
+    }
+}
