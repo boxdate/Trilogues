@@ -148,7 +148,9 @@
 
     private async Task ExtractMapAsync()
     {
-        await State.ExtractMapPatchAsync();
+        var text = _draftInput;
+        _draftInput = string.Empty;
+        await State.ExtractMapPatchAsync(text);
     }
 
     private void HandleStateChanged()

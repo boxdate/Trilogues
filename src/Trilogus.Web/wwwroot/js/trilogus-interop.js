@@ -31,49 +31,97 @@
             return;
         }
 
-        const cardRects = new Map();
+        const cardInfoMap = new Map();
         const cards = wrapEl.querySelectorAll("[data-node-id]");
         for (const card of cards) {
             const id = card.getAttribute("data-node-id");
             if (id) {
-                cardRects.set(id, card.getBoundingClientRect());
+                const laneCardsEl = card.closest(".lane-cards");
+                cardInfoMap.set(id, {
+                    rect: card.getBoundingClientRect(),
+                    laneRect: laneCardsEl ? laneCardsEl.getBoundingClientRect() : wrapRect
+                });
             }
+        }
+
+        const firstLaneCards = wrapEl.querySelector(".lane-cards");
+        let renderRoot = svgEl;
+        if (firstLaneCards) {
+            const lcRect = firstLaneCards.getBoundingClientRect();
+            const clipTop = Math.max(0, lcRect.top - wrapRect.top);
+            const clipHeight = Math.max(0, lcRect.bottom - lcRect.top);
+            const clipId = "trilogus-edge-clip";
+
+            const defs = createSvgEl("defs", {});
+            const clipPath = createSvgEl("clipPath", { id: clipId });
+            clipPath.appendChild(createSvgEl("rect", {
+                x: 0,
+                y: clipTop,
+                width,
+                height: clipHeight
+            }));
+            defs.appendChild(clipPath);
+            svgEl.appendChild(defs);
+
+            renderRoot = createSvgEl("g", { "clip-path": `url(#${clipId})` });
+            svgEl.appendChild(renderRoot);
         }
 
         // Draw dimmed/default edges first, active edges last so active lines sit on top.
         const sorted = [...edges].sort((a, b) => (a.state === "active" ? 1 : 0) - (b.state === "active" ? 1 : 0));
 
         for (const edge of sorted) {
-            const srcRect = cardRects.get(edge.source);
-            const tgtRect = cardRects.get(edge.target);
-            if (!srcRect || !tgtRect) {
+            const srcInfo = cardInfoMap.get(edge.source);
+            const tgtInfo = cardInfoMap.get(edge.target);
+            if (!srcInfo || !tgtInfo) {
                 continue;
             }
 
-            let x1, y1, x2, y2, d;
+            const srcRect = srcInfo.rect;
+            const tgtRect = tgtInfo.rect;
+            const srcLane = srcInfo.laneRect;
+            const tgtLane = tgtInfo.laneRect;
+
+            if (srcRect.bottom <= srcLane.top || srcRect.top >= srcLane.bottom
+                || tgtRect.bottom <= tgtLane.top || tgtRect.top >= tgtLane.bottom) {
+                continue;
+            }
+
+            let x1, y1, x2, y2, absY1, absY2, d;
             const sameColumn = Math.abs(srcRect.left - tgtRect.left) < 40;
 
             if (sameColumn) {
                 x1 = srcRect.left + srcRect.width / 2 - wrapRect.left;
-                y1 = srcRect.bottom - wrapRect.top;
+                absY1 = srcRect.bottom;
+                y1 = absY1 - wrapRect.top;
                 x2 = tgtRect.left + tgtRect.width / 2 - wrapRect.left;
-                y2 = tgtRect.top - wrapRect.top;
+                absY2 = tgtRect.top;
+                y2 = absY2 - wrapRect.top;
                 const dy = Math.max(16, Math.abs(y2 - y1) * 0.45);
                 d = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
             } else if (srcRect.right <= tgtRect.left + 8) {
                 x1 = srcRect.right - wrapRect.left;
-                y1 = srcRect.top + srcRect.height / 2 - wrapRect.top;
+                absY1 = srcRect.top + srcRect.height / 2;
+                y1 = absY1 - wrapRect.top;
                 x2 = tgtRect.left - wrapRect.left;
-                y2 = tgtRect.top + tgtRect.height / 2 - wrapRect.top;
+                absY2 = tgtRect.top + tgtRect.height / 2;
+                y2 = absY2 - wrapRect.top;
                 const dx = Math.max(20, (x2 - x1) * 0.45);
                 d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
             } else {
                 x1 = srcRect.left - wrapRect.left;
-                y1 = srcRect.top + srcRect.height / 2 - wrapRect.top;
+                absY1 = srcRect.top + srcRect.height / 2;
+                y1 = absY1 - wrapRect.top;
                 x2 = tgtRect.right - wrapRect.left;
-                y2 = tgtRect.top + tgtRect.height / 2 - wrapRect.top;
+                absY2 = tgtRect.top + tgtRect.height / 2;
+                y2 = absY2 - wrapRect.top;
                 const dx = Math.max(20, Math.abs(x1 - x2) * 0.45);
                 d = `M ${x1} ${y1} C ${x1 - dx} ${y1}, ${x2 + dx} ${y2}, ${x2} ${y2}`;
+            }
+
+            if (absY1 < srcLane.top || absY1 > srcLane.bottom
+                || absY2 < tgtLane.top || absY2 > tgtLane.bottom) {
+                continue;
             }
 
             const classes = ["edge-path", `edge-${edge.state || "default"}`];
@@ -88,7 +136,7 @@
                 d,
                 class: classes.join(" ")
             });
-            svgEl.appendChild(path);
+            renderRoot.appendChild(path);
 
             const dotClasses = ["edge-dot", `edge-dot-${edge.state || "default"}`];
             if (edge.proposed) {
@@ -98,13 +146,13 @@
                 dotClasses.push("edge-dot-invalid");
             }
 
-            svgEl.appendChild(createSvgEl("circle", {
+            renderRoot.appendChild(createSvgEl("circle", {
                 cx: x1,
                 cy: y1,
                 r: 2.5,
                 class: dotClasses.join(" ")
             }));
-            svgEl.appendChild(createSvgEl("circle", {
+            renderRoot.appendChild(createSvgEl("circle", {
                 cx: x2,
                 cy: y2,
                 r: 2.5,

@@ -174,7 +174,17 @@ public sealed class WorkspaceStateService : IDisposable
             return;
         }
 
-        var prompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, Workspace, extraInstruction);
+        var trimmed = extraInstruction?.Trim();
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = "po",
+                Text = trimmed
+            });
+        }
+
+        var prompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, Workspace, trimmed);
 
         await RunLlmOperationAsync(
             "6レーン差分を抽出中...",
