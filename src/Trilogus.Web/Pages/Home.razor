@@ -9,7 +9,52 @@
         <h1 class="studio-title">Trilogus</h1>
 
         <div class="header-controls">
-            <span class="llm-mode-label">@State.LlmModeName</span>
+            <div class="segment-group" role="group" aria-label="LLM モード切替">
+                <button type="button"
+                        class="segment-btn @(State.LlmSettings.UseMock ? "active" : string.Empty)"
+                        @onclick="() => SetUseMockAsync(true)">Mock</button>
+                <button type="button"
+                        class="segment-btn @(!State.LlmSettings.UseMock ? "active" : string.Empty)"
+                        @onclick="() => SetUseMockAsync(false)">Ollama</button>
+            </div>
+
+            @if (!State.LlmSettings.UseMock)
+            {
+                <div class="ollama-controls">
+                    <input type="text"
+                           class="input-control header-endpoint-input"
+                           aria-label="Ollama Endpoint"
+                           placeholder="http://localhost:11434"
+                           value="@State.LlmSettings.EndpointUrl"
+                           @onchange="OnEndpointChangedAsync" />
+
+                    <input type="text"
+                           class="input-control header-model-input"
+                           aria-label="Ollama Model"
+                           placeholder="trilogus"
+                           value="@State.LlmSettings.ModelName"
+                           @onchange="OnModelChangedAsync" />
+
+                    <label class="header-check">
+                        <input type="checkbox"
+                               checked="@State.LlmSettings.NoThink"
+                               @onchange="OnNoThinkChangedAsync" />
+                        <span>nothink</span>
+                    </label>
+
+                    <button type="button"
+                            class="btn"
+                            disabled="@State.IsCheckingConnection"
+                            @onclick="State.CheckOllamaConnectionAsync">
+                        @(State.IsCheckingConnection ? "確認中..." : "接続確認")
+                    </button>
+
+                    <span class="conn-status @GetConnectionStatusClass()"
+                          title="@(State.ConnectionStatusMessage ?? "接続未確認")">
+                        @GetConnectionStatusLabel()
+                    </span>
+                </div>
+            }
 
             <select class="select-control"
                     aria-label="プリセット切替"
@@ -24,6 +69,17 @@
             <button type="button" class="btn btn-primary" @onclick="OpenExportModal">Export</button>
         </div>
     </header>
+
+    @if (State.ShowCorsBanner)
+    {
+        <div class="cors-banner" role="alert">
+            <span class="cors-banner-text">
+                Ollama 接続/CORS エラー: <code>sudo systemctl edit ollama</code> に
+                <code>Environment="OLLAMA_ORIGINS=*"</code> を設定し <code>sudo systemctl restart ollama</code> を実行してください。
+            </span>
+            <button type="button" class="btn btn-compact" @onclick="State.DismissCorsBanner">閉じる</button>
+        </div>
+    }
 
     <main class="studio-workspace">
         <LogusForumPane />
@@ -68,25 +124,7 @@
     </div>
 }
 
-@if (_exportModalOpen)
-{
-    <div class="modal-backdrop" @onclick="CloseExportModal">
-        <div class="modal-panel" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
-            <div class="modal-header">
-                <h2 class="modal-title">Export Bridge</h2>
-                <button type="button" class="btn btn-compact" @onclick="CloseExportModal">閉じる</button>
-            </div>
-            <div class="modal-body">
-                <p class="lint-clean-note">
-                    ReqPipeline v2.3.1 向け JSON エクスポートおよびプリフライト検証 UI は Phase 3 で接続予定です。
-                </p>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-primary" @onclick="CloseExportModal">閉じる</button>
-            </div>
-        </div>
-    </div>
-}
+<ExportBridgeModal IsOpen="_exportModalOpen" OnClose="CloseExportModal" />
 
 @code {
     private bool _nodeModalOpen;
@@ -103,6 +141,33 @@
     {
         await State.InitializeAsync();
     }
+
+    private Task SetUseMockAsync(bool useMock) => State.UpdateLlmSettingsAsync(useMock: useMock);
+
+    private Task OnEndpointChangedAsync(ChangeEventArgs e) =>
+        State.UpdateLlmSettingsAsync(endpointUrl: e.Value?.ToString() ?? string.Empty);
+
+    private Task OnModelChangedAsync(ChangeEventArgs e) =>
+        State.UpdateLlmSettingsAsync(modelName: e.Value?.ToString() ?? string.Empty);
+
+    private Task OnNoThinkChangedAsync(ChangeEventArgs e) =>
+        State.UpdateLlmSettingsAsync(noThink: e.Value is bool b && b);
+
+    private string GetConnectionStatusLabel() => State.ConnectionStatus switch
+    {
+        OllamaConnectionStatus.Connected => "接続済",
+        OllamaConnectionStatus.ModelMissing => "モデル未検出",
+        OllamaConnectionStatus.Error => "エラー",
+        _ => "未確認"
+    };
+
+    private string GetConnectionStatusClass() => State.ConnectionStatus switch
+    {
+        OllamaConnectionStatus.Connected => "ok",
+        OllamaConnectionStatus.ModelMissing => "warn",
+        OllamaConnectionStatus.Error => "err",
+        _ => "unknown"
+    };
 
     private async Task OnPresetChangedAsync(ChangeEventArgs e)
     {

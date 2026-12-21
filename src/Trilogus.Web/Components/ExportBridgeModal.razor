@@ -1,0 +1,457 @@
+@using System.Text.Json
+@inject WorkspaceStateService State
+@inject IReqPipelinePreflightValidator PreflightValidator
+@inject IJSRuntime JS
+@implements IDisposable
+
+@if (IsOpen)
+{
+    var snapshot = BuildSnapshot();
+    var totalErrors = snapshot.Errors.Count;
+    var totalWarnings = snapshot.Warnings.Count;
+    var verdictClass = totalErrors > 0 ? "err" : totalWarnings > 0 ? "warn" : "ok";
+    var fileName = BuildExportFileName(snapshot.Document.DocumentId);
+
+    <div class="modal-backdrop" @onclick="CloseAsync">
+        <div class="modal-panel modal-wide" role="dialog" aria-modal="true" aria-label="Export Bridge" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h2 class="modal-title">Export Bridge (ReqPipeline v2.3.1)</h2>
+                <button type="button" class="btn btn-compact" @onclick="CloseAsync">閉じる</button>
+            </div>
+
+            <div class="modal-body bridge-modal-body">
+                <div class="bridge-grid">
+                    <div class="bridge-col">
+                        <section class="bridge-section">
+                            <div class="bridge-section-head">
+                                <h3 class="bridge-section-title">1. ドキュメント設定 / ベース JSON</h3>
+                                <span class="bridge-mode-tag @(State.BaseReqPipelineDocument is not null ? "merge" : string.Empty)">
+                                    @(State.BaseReqPipelineDocument is not null ? $"マージ: {State.BaseDocumentLabel}" : "初回モード")
+                                </span>
+                            </div>
+
+                            <div class="bridge-meta-grid">
+                                <div class="form-field">
+                                    <label for="expDocId">documentId</label>
+                                    <input id="expDocId"
+                                           type="text"
+                                           class="input-control mono-input"
+                                           value="@State.Workspace.DocMeta.DocumentId"
+                                           @oninput="OnDocumentIdInputAsync" />
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="expDocVer">documentVersion</label>
+                                    <input id="expDocVer"
+                                           type="text"
+                                           class="input-control mono-input"
+                                           value="@State.Workspace.DocMeta.DocumentVersion"
+                                           @oninput="OnDocumentVersionInputAsync" />
+                                </div>
+
+                                <div class="form-field">
+                                    <label for="expSchemaVer">schemaVersion</label>
+                                    <select id="expSchemaVer"
+                                            class="select-control mono-input"
+                                            value="@State.Workspace.DocMeta.SchemaVersion"
+                                            @onchange="OnSchemaVersionChangedAsync">
+                                        <option value="2.2">2.2</option>
+                                        <option value="2.3">2.3</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="form-field">
+                                <label for="expDocTitle">title</label>
+                                <input id="expDocTitle"
+                                       type="text"
+                                       class="input-control"
+                                       value="@State.Workspace.DocMeta.Title"
+                                       @oninput="OnTitleInputAsync" />
+                            </div>
+
+                            <div class="bridge-base-row">
+                                <label class="btn btn-compact file-upload-btn">
+                                    JSON読込
+                                    <InputFile OnChange="HandleBaseFileUploadAsync" accept=".json,application/json" />
+                                </label>
+                                <button type="button" class="btn btn-compact" @onclick="LoadSampleBaseAsync">往復サンプル読込</button>
+                                @if (State.BaseReqPipelineDocument is not null)
+                                {
+                                    <button type="button" class="btn btn-compact btn-cato" @onclick="ClearBaseAsync">解除</button>
+                                }
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(_baseUploadError))
+                            {
+                                <div class="form-error" role="alert">@_baseUploadError</div>
+                            }
+
+                            <label class="bridge-check">
+                                <input type="checkbox" @bind="_stampTsEvidence" />
+                                <span>TS 根拠（[Trilogus: TV-..., TS-...]）を AC.description に刻印</span>
+                            </label>
+                        </section>
+
+                        <section class="bridge-section bridge-section-grow">
+                            <div class="bridge-section-head">
+                                <h3 class="bridge-section-title">2. Glossary ドラフト</h3>
+                                <div class="bridge-inline-actions">
+                                    @if (State.IsExtractingGlossary)
+                                    {
+                                        <span class="bridge-busy-text">@State.GlossaryBusyText</span>
+                                        <button type="button" class="btn btn-compact btn-cato" @onclick="State.CancelGlossaryExtraction">中断</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                class="btn btn-compact btn-brass"
+                                                disabled="@State.IsBusy"
+                                                @onclick="State.ExtractGlossaryAsync">
+                                            Glossary 抽出
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(State.GlossaryStatusMessage))
+                            {
+                                <div class="@(State.GlossaryStatusIsError ? "form-error" : "bridge-status-note")">
+                                    @State.GlossaryStatusMessage
+                                </div>
+                            }
+
+                            <textarea class="textarea-control bridge-code-input"
+                                      aria-label="Glossary ドラフト JSON"
+                                      spellcheck="false"
+                                      value="@State.GlossaryDraftJson"
+                                      @oninput="OnGlossaryDraftInputAsync"></textarea>
+                        </section>
+                    </div>
+
+                    <div class="bridge-col">
+                        <section class="bridge-section">
+                            <div class="bridge-section-head">
+                                <h3 class="bridge-section-title">3. プリフライト検証 / マージ結果</h3>
+                                <span class="bridge-verdict @verdictClass">Error @totalErrors / Warning @totalWarnings</span>
+                            </div>
+
+                            <div class="bridge-meta-strip">
+                                <span class="meta-chip">Event @snapshot.QualityGate.GlossaryStats.Events</span>
+                                <span class="meta-chip">LifecycleState @snapshot.QualityGate.GlossaryStats.LifecycleStates</span>
+                                <span class="meta-chip">StateVariable @snapshot.QualityGate.GlossaryStats.StateVariables</span>
+                                <span class="meta-chip">AC 追加 @snapshot.Merge.Metadata.AddedAcIds.Count / 更新 @snapshot.Merge.Metadata.UpdatedAcIds.Count</span>
+
+                                @if (snapshot.Merge.Metadata.IsMergeMode)
+                                {
+                                    <span class="meta-chip meta-chip-merge">温存 Req @snapshot.Merge.Metadata.PreservedRequirementsCount</span>
+                                    <span class="meta-chip meta-chip-merge">Behavior @snapshot.Merge.Metadata.PreservedBehaviorsCount</span>
+                                    <span class="meta-chip meta-chip-merge">Steps @snapshot.Merge.Metadata.PreservedJourneyStepCount</span>
+                                    <span class="meta-chip meta-chip-merge">AC紐付 @snapshot.Merge.Metadata.PreservedCompositeLinkCount</span>
+                                }
+                            </div>
+
+                            @if (snapshot.OrphanBaseIds.Count > 0)
+                            {
+                                <div class="bridge-sublist-row">
+                                    <span class="bridge-sublist-label">ベース専用温存</span>
+                                    <span class="mono-text">@string.Join(", ", snapshot.OrphanBaseIds)</span>
+                                </div>
+                            }
+
+                            @if (snapshot.QualityGate.FsmInitialStates.Count > 0)
+                            {
+                                <div class="bridge-subblock">
+                                    <div class="bridge-subblock-title">FSM Index 0 初期状態</div>
+                                    <ul class="bridge-compact-list">
+                                        @foreach (var fsm in snapshot.QualityGate.FsmInitialStates)
+                                        {
+                                            <li>
+                                                <span class="mono-text">@fsm.TermId @fsm.CanonicalName</span>
+                                                <span class="mono-text">Initial: @fsm.InitialState</span>
+                                                @if (fsm.OtherStates.Count > 0)
+                                                {
+                                                    <span class="mono-text muted">(@string.Join(", ", fsm.OtherStates))</span>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+
+                            @if (snapshot.QualityGate.LateralImpacts.Count > 0)
+                            {
+                                <div class="bridge-subblock">
+                                    <div class="bridge-subblock-title">横展開影響</div>
+                                    <ul class="bridge-compact-list">
+                                        @foreach (var impact in snapshot.QualityGate.LateralImpacts)
+                                        {
+                                            <li>
+                                                <span class="mono-text">@string.Join(" ↔ ", impact.AchievementCriterionIds)</span>
+                                                <span class="mono-text muted">@impact.TermId@(string.IsNullOrWhiteSpace(impact.CanonicalName) ? string.Empty : $" ({impact.CanonicalName})")</span>
+                                            </li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+
+                            @if (totalErrors > 0 || totalWarnings > 0)
+                            {
+                                <ul class="bridge-issue-list">
+                                    @foreach (var err in snapshot.Errors)
+                                    {
+                                        <li class="bridge-issue-item err">
+                                            <span class="issue-code">[@err.Code]</span> @err.Message
+                                        </li>
+                                    }
+                                    @foreach (var warn in snapshot.Warnings)
+                                    {
+                                        <li class="bridge-issue-item warn">
+                                            <span class="issue-code">[@warn.Code]</span> @warn.Message
+                                        </li>
+                                    }
+                                </ul>
+                            }
+                        </section>
+
+                        <section class="bridge-section bridge-section-grow">
+                            <div class="bridge-section-head">
+                                <h3 class="bridge-section-title">4. JSON プレビュー</h3>
+                                <span class="mono-text muted">@fileName</span>
+                            </div>
+
+                            <pre class="bridge-json-preview">@snapshot.OutputJson</pre>
+                        </section>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer bridge-modal-footer">
+                <div class="bridge-footer-left">
+                    @if (!string.IsNullOrWhiteSpace(_copyFeedback))
+                    {
+                        <span class="bridge-status-note">@_copyFeedback</span>
+                    }
+                </div>
+                <div class="bridge-footer-actions">
+                    <button type="button" class="btn" @onclick="() => CopyJsonAsync(snapshot.OutputJson)">コピー</button>
+                    <button type="button" class="btn btn-primary" @onclick="() => DownloadJsonAsync(fileName, snapshot.OutputJson, totalErrors)">ダウンロード</button>
+                    <button type="button" class="btn" @onclick="CloseAsync">閉じる</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const long MaxBaseFileBytes = 5 * 1024 * 1024;
+
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool _stampTsEvidence = true;
+    private string? _baseUploadError;
+    private string? _copyFeedback;
+
+    protected override void OnInitialized()
+    {
+        State.OnChange += HandleStateChanged;
+    }
+
+    private BridgePreviewSnapshot BuildSnapshot()
+    {
+        GlossaryDraftPayload? parsedDraft = null;
+        string? draftParseError = null;
+
+        var rawDraft = State.GlossaryDraftJson?.Trim();
+        if (!string.IsNullOrEmpty(rawDraft))
+        {
+            try
+            {
+                parsedDraft = JsonSerializer.Deserialize<GlossaryDraftPayload>(rawDraft, ReqPipelineJsonOptions.Default);
+                if (parsedDraft is null)
+                {
+                    draftParseError = "Glossary ドラフト JSON が null です。";
+                }
+            }
+            catch (JsonException ex)
+            {
+                draftParseError = $"Glossary ドラフト JSON 構文エラー: {ex.Message}";
+            }
+        }
+
+        var mergeResult = OwnershipMerger.BuildOrMerge(
+            State.Workspace,
+            parsedDraft,
+            State.BaseReqPipelineDocument,
+            new OwnershipMergeOptions { StampTsEvidence = _stampTsEvidence });
+
+        var preflight = PreflightValidator.Validate(mergeResult.Document);
+        var qualityGate = BridgeQualityGate.Evaluate(mergeResult.Document);
+
+        var errors = new List<LintIssue>();
+        if (!string.IsNullOrWhiteSpace(draftParseError))
+        {
+            errors.Add(new LintIssue(LintSeverity.Error, "DRAFT-JSON", draftParseError));
+        }
+
+        errors.AddRange(preflight.Errors);
+
+        var warnings = new List<LintIssue>();
+        warnings.AddRange(preflight.Warnings);
+        warnings.AddRange(qualityGate.Warnings);
+
+        var orphanBaseIds = new List<string>();
+        orphanBaseIds.AddRange(mergeResult.Metadata.OrphanBaseRationaleIds);
+        orphanBaseIds.AddRange(mergeResult.Metadata.OrphanBaseJourneyIds);
+        orphanBaseIds.AddRange(mergeResult.Metadata.OrphanBaseAcIds);
+
+        var outputJson = JsonSerializer.Serialize(mergeResult.Document, ReqPipelineJsonOptions.Indented);
+
+        return new BridgePreviewSnapshot(
+            mergeResult.Document,
+            mergeResult,
+            qualityGate,
+            errors,
+            warnings,
+            orphanBaseIds,
+            outputJson);
+    }
+
+    private Task OnDocumentIdInputAsync(ChangeEventArgs e) =>
+        State.UpdateDocMetaAsync(documentId: e.Value?.ToString() ?? string.Empty);
+
+    private Task OnDocumentVersionInputAsync(ChangeEventArgs e) =>
+        State.UpdateDocMetaAsync(documentVersion: e.Value?.ToString() ?? string.Empty);
+
+    private Task OnSchemaVersionChangedAsync(ChangeEventArgs e) =>
+        State.UpdateDocMetaAsync(schemaVersion: e.Value?.ToString() ?? "2.2");
+
+    private Task OnTitleInputAsync(ChangeEventArgs e) =>
+        State.UpdateDocMetaAsync(title: e.Value?.ToString() ?? string.Empty);
+
+    private Task OnGlossaryDraftInputAsync(ChangeEventArgs e) =>
+        State.UpdateGlossaryDraftJsonAsync(e.Value?.ToString() ?? string.Empty);
+
+    private async Task HandleBaseFileUploadAsync(InputFileChangeEventArgs e)
+    {
+        _baseUploadError = null;
+        var file = e.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        if (file.Size > MaxBaseFileBytes)
+        {
+            _baseUploadError = $"ファイルサイズが上限（5 MB）を超えています（{file.Size / (1024 * 1024.0):0.0} MB）。";
+            return;
+        }
+
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxBaseFileBytes);
+            using var reader = new StreamReader(stream);
+            var text = await reader.ReadToEndAsync();
+            var doc = JsonSerializer.Deserialize<KnowledgeGraphDocument>(text, ReqPipelineJsonOptions.Default);
+            if (doc is null)
+            {
+                _baseUploadError = "JSON の解析結果が空でした。ReqPipeline JSON ファイルを選択してください。";
+                return;
+            }
+
+            doc.Rationales ??= [];
+            doc.Glossary ??= [];
+            doc.BehaviorCatalog ??= [];
+            doc.Requirements ??= [];
+            doc.EscapeRecords ??= [];
+            doc.Journeys ??= [];
+            doc.AchievementCriteria ??= [];
+
+            await State.LoadBaseDocumentAsync(doc, file.Name);
+        }
+        catch (IOException ex)
+        {
+            _baseUploadError = $"ファイル読込に失敗しました: {ex.Message}";
+        }
+        catch (JsonException ex)
+        {
+            _baseUploadError = $"ベース JSON のパースに失敗しました: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            _baseUploadError = $"読込エラー: {ex.Message}";
+        }
+    }
+
+    private async Task LoadSampleBaseAsync()
+    {
+        _baseUploadError = null;
+        var sample = BuiltInPresets.CreateSampleBaseReqPipelineDocument();
+        await State.LoadBaseDocumentAsync(sample, "往復サンプル (v0.1.0)");
+    }
+
+    private async Task ClearBaseAsync()
+    {
+        _baseUploadError = null;
+        await State.ClearBaseDocumentAsync();
+    }
+
+    private async Task CopyJsonAsync(string json)
+    {
+        var ok = await JS.InvokeAsync<bool>("trilogusInterop.copyToClipboard", json);
+        _copyFeedback = ok ? "JSON をクリップボードへコピーしました。" : "コピーに失敗しました。";
+        StateHasChanged();
+    }
+
+    private async Task DownloadJsonAsync(string fileName, string json, int errorCount)
+    {
+        if (errorCount > 0)
+        {
+            var proceed = await JS.InvokeAsync<bool>(
+                "trilogusInterop.confirmAction",
+                $"プリフライト検証で Error が {errorCount} 件あります。このままダウンロードしますか？");
+            if (!proceed)
+            {
+                return;
+            }
+        }
+
+        await JS.InvokeVoidAsync("trilogusInterop.downloadTextFile", fileName, json, "application/json;charset=utf-8");
+    }
+
+    private async Task CloseAsync()
+    {
+        _copyFeedback = null;
+        _baseUploadError = null;
+        await OnClose.InvokeAsync();
+    }
+
+    private static string BuildExportFileName(string? documentId)
+    {
+        var clean = string.IsNullOrWhiteSpace(documentId) ? "trilogus-export" : documentId.Trim();
+        return $"{clean.ToLowerInvariant()}.v2.json";
+    }
+
+    private void HandleStateChanged()
+    {
+        if (IsOpen)
+        {
+            InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        State.OnChange -= HandleStateChanged;
+    }
+
+    private sealed record BridgePreviewSnapshot(
+        KnowledgeGraphDocument Document,
+        OwnershipMergeResult Merge,
+        BridgeQualityGateResult QualityGate,
+        IReadOnlyList<LintIssue> Errors,
+        IReadOnlyList<LintIssue> Warnings,
+        IReadOnlyList<string> OrphanBaseIds,
+        string OutputJson);
+}

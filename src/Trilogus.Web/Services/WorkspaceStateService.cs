@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Trilogus.Core.Bridge;
 using Trilogus.Core.Domain;
 using Trilogus.Core.Linting;
 using Trilogus.Core.Presets;
@@ -31,19 +34,29 @@ public sealed class WorkspaceStateService : IDisposable
     private static readonly Regex EdgeNumberRegex = new(@"^E-(\d+)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private readonly ILlmClient _llmClient;
+    private readonly OllamaChatClient _ollamaClient;
+    private readonly LlmConnectionSettings _llmSettings;
     private readonly WorkspaceStorageService _storage;
     private CancellationTokenSource? _activeCts;
+    private CancellationTokenSource? _glossaryCts;
     private HashSet<string> _relatedNodeIds = new(StringComparer.Ordinal);
     private IReadOnlyList<LintIssue> _canvasLintIssues = [];
 
-    public WorkspaceStateService(ILlmClient llmClient, WorkspaceStorageService storage)
+    public WorkspaceStateService(
+        ILlmClient llmClient,
+        OllamaChatClient ollamaClient,
+        LlmConnectionSettings llmSettings,
+        WorkspaceStorageService storage)
     {
         _llmClient = llmClient;
+        _ollamaClient = ollamaClient;
+        _llmSettings = llmSettings;
         _storage = storage;
 
         var initial = BuiltInPresets.CreateGarbagePreset();
         ActivePresetKey = initial.Key;
         Workspace = initial.Workspace;
+        GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(initial.GlossaryDraft);
         RefreshDerivedState();
     }
 
@@ -59,6 +72,20 @@ public sealed class WorkspaceStateService : IDisposable
     public bool IsBusy { get; private set; }
     public string? BusyStatusText { get; private set; }
     public string LlmModeName => _llmClient.ModeName;
+    public LlmConnectionSettings LlmSettings => _llmSettings;
+    public OllamaConnectionStatus ConnectionStatus { get; private set; } = OllamaConnectionStatus.Unknown;
+    public string? ConnectionStatusMessage { get; private set; }
+    public bool ShowCorsBanner { get; private set; }
+    public bool IsCheckingConnection { get; private set; }
+
+    public string GlossaryDraftJson { get; private set; }
+    public KnowledgeGraphDocument? BaseReqPipelineDocument { get; private set; }
+    public string? BaseDocumentLabel { get; private set; }
+    public bool IsExtractingGlossary { get; private set; }
+    public string? GlossaryBusyText { get; private set; }
+    public string? GlossaryStatusMessage { get; private set; }
+    public bool GlossaryStatusIsError { get; private set; }
+
     public int ProposedNodeCount => Workspace.Nodes.Count(n => n.Status == TrilogusNodeStatus.Proposed);
 
     public async Task InitializeAsync()
@@ -71,6 +98,13 @@ public sealed class WorkspaceStateService : IDisposable
         var loaded = await _storage.LoadOrDefaultAsync();
         ActivePresetKey = loaded.PresetKey;
         Workspace = loaded.Workspace;
+        if (loaded.LlmSettings is not null)
+        {
+            _llmSettings.CopyFrom(loaded.LlmSettings);
+        }
+
+        GlossaryDraftJson = loaded.GlossaryDraftJson
+            ?? WorkspaceStorageService.SerializeGlossaryDraft(new GlossaryDraftPayload());
         SelectedNodeId = null;
         IsInitialized = true;
         RefreshDerivedState();
@@ -80,13 +114,326 @@ public sealed class WorkspaceStateService : IDisposable
     public async Task SwitchPresetAsync(string presetKey)
     {
         CancelOngoingRequest();
+        CancelGlossaryExtraction();
+
         var preset = BuiltInPresets.GetByKey(presetKey);
         ActivePresetKey = preset.Key;
         Workspace = preset.Workspace;
         SelectedNodeId = null;
+
+        // Reset base ReqPipeline JSON and synchronize Glossary draft with target preset.
+        BaseReqPipelineDocument = null;
+        BaseDocumentLabel = null;
+        GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(preset.GlossaryDraft);
+        GlossaryStatusMessage = null;
+        GlossaryStatusIsError = false;
+
         RefreshDerivedState();
         await PersistAsync();
         NotifyStateChanged();
+    }
+
+    public async Task UpdateLlmSettingsAsync(
+        bool? useMock = null,
+        string? endpointUrl = null,
+        string? modelName = null,
+        bool? noThink = null)
+    {
+        var endpointOrModelChanged = false;
+
+        if (useMock.HasValue && _llmSettings.UseMock != useMock.Value)
+        {
+            _llmSettings.UseMock = useMock.Value;
+            if (_llmSettings.UseMock)
+            {
+                ShowCorsBanner = false;
+            }
+        }
+
+        if (endpointUrl is not null && !string.Equals(_llmSettings.EndpointUrl, endpointUrl, StringComparison.Ordinal))
+        {
+            _llmSettings.EndpointUrl = endpointUrl;
+            endpointOrModelChanged = true;
+        }
+
+        if (modelName is not null && !string.Equals(_llmSettings.ModelName, modelName, StringComparison.Ordinal))
+        {
+            _llmSettings.ModelName = modelName;
+            endpointOrModelChanged = true;
+        }
+
+        if (noThink.HasValue)
+        {
+            _llmSettings.NoThink = noThink.Value;
+        }
+
+        if (endpointOrModelChanged)
+        {
+            ConnectionStatus = OllamaConnectionStatus.Unknown;
+            ConnectionStatusMessage = null;
+        }
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task CheckOllamaConnectionAsync()
+    {
+        if (IsCheckingConnection)
+        {
+            return;
+        }
+
+        IsCheckingConnection = true;
+        NotifyStateChanged();
+
+        try
+        {
+            var result = await _ollamaClient.CheckConnectionAsync(
+                _llmSettings.EndpointUrl,
+                _llmSettings.ModelName);
+
+            ConnectionStatusMessage = result.Message;
+            if (result.IsConnected)
+            {
+                ConnectionStatus = result.ModelFound
+                    ? OllamaConnectionStatus.Connected
+                    : OllamaConnectionStatus.ModelMissing;
+                ShowCorsBanner = false;
+            }
+            else
+            {
+                ConnectionStatus = OllamaConnectionStatus.Error;
+                ShowCorsBanner = result.IsCorsOrConnectionError;
+            }
+        }
+        finally
+        {
+            IsCheckingConnection = false;
+            NotifyStateChanged();
+        }
+    }
+
+    public void DismissCorsBanner()
+    {
+        if (!ShowCorsBanner)
+        {
+            return;
+        }
+
+        ShowCorsBanner = false;
+        NotifyStateChanged();
+    }
+
+    public async Task UpdateDocMetaAsync(
+        string? documentId = null,
+        string? documentVersion = null,
+        string? schemaVersion = null,
+        string? title = null)
+    {
+        if (documentId is not null)
+        {
+            Workspace.DocMeta.DocumentId = documentId;
+        }
+
+        if (documentVersion is not null)
+        {
+            Workspace.DocMeta.DocumentVersion = documentVersion;
+        }
+
+        if (schemaVersion is not null)
+        {
+            Workspace.DocMeta.SchemaVersion = schemaVersion;
+        }
+
+        if (title is not null)
+        {
+            Workspace.DocMeta.Title = title;
+        }
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task UpdateGlossaryDraftJsonAsync(string json)
+    {
+        GlossaryDraftJson = json ?? string.Empty;
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task LoadBaseDocumentAsync(KnowledgeGraphDocument baseDocument, string? label = null)
+    {
+        ArgumentNullException.ThrowIfNull(baseDocument);
+
+        BaseReqPipelineDocument = baseDocument;
+        BaseDocumentLabel = string.IsNullOrWhiteSpace(label) ? baseDocument.DocumentId : label;
+
+        if (!string.IsNullOrWhiteSpace(baseDocument.DocumentId))
+        {
+            Workspace.DocMeta.DocumentId = baseDocument.DocumentId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(baseDocument.SchemaVersion))
+        {
+            Workspace.DocMeta.SchemaVersion = baseDocument.SchemaVersion;
+        }
+
+        if (!string.IsNullOrWhiteSpace(baseDocument.Title))
+        {
+            Workspace.DocMeta.Title = baseDocument.Title;
+        }
+
+        Workspace.DocMeta.DocumentVersion = OwnershipMerger.BumpMinorVersion(baseDocument.DocumentVersion);
+
+        // Reset newGlossaryTerms to [] so existing base glossary terms are not duplicated.
+        var resetDraft = new GlossaryDraftPayload
+        {
+            NewGlossaryTerms = [],
+            JourneyInitialStates = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal)
+        };
+        GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(resetDraft);
+        GlossaryStatusMessage = null;
+        GlossaryStatusIsError = false;
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task ClearBaseDocumentAsync()
+    {
+        if (BaseReqPipelineDocument is null)
+        {
+            return;
+        }
+
+        BaseReqPipelineDocument = null;
+        BaseDocumentLabel = null;
+        GlossaryStatusMessage = null;
+        GlossaryStatusIsError = false;
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task ExtractGlossaryAsync()
+    {
+        if (IsExtractingGlossary || IsBusy)
+        {
+            return;
+        }
+
+        _glossaryCts?.Dispose();
+        _glossaryCts = new CancellationTokenSource();
+        var ct = _glossaryCts.Token;
+
+        IsExtractingGlossary = true;
+        GlossaryStatusMessage = null;
+        GlossaryStatusIsError = false;
+        GlossaryBusyText = "Glossary 抽出中... 0.0s";
+        NotifyStateChanged();
+
+        var sw = Stopwatch.StartNew();
+        using var timerCts = new CancellationTokenSource();
+        var timerTask = RunElapsedTimerAsync("Glossary 抽出中...", sw, text =>
+        {
+            GlossaryBusyText = text;
+            NotifyStateChanged();
+        }, timerCts.Token);
+
+        try
+        {
+            var prompt = ForumPromptBuilder.BuildGlossaryPrompt(Workspace, BaseReqPipelineDocument);
+            var response = await _llmClient.SendChatAsync(
+                new LlmChatRequest(
+                    ForumPromptMode.Glossary,
+                    prompt,
+                    ExpectJson: true,
+                    WorkspaceContext: Workspace,
+                    BaseDocumentContext: BaseReqPipelineDocument),
+                ct);
+
+            var cleaned = TrilogusPatchApplier.StripCodeFences(response.Content);
+            var parsed = JsonSerializer.Deserialize<GlossaryDraftPayload>(cleaned, ReqPipelineJsonOptions.Default);
+            if (parsed is null)
+            {
+                throw new JsonException("空の JSON が返されました。");
+            }
+
+            parsed.NewGlossaryTerms ??= [];
+            parsed.JourneyInitialStates ??= new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+
+            // Only overwrite GlossaryDraftJson after full validation succeeds.
+            GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(parsed);
+            GlossaryStatusIsError = false;
+            GlossaryStatusMessage = $"Glossary を抽出しました（新規語彙 {parsed.NewGlossaryTerms.Count} 件 / {sw.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)}s）";
+            await PersistAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Protect existing GlossaryDraftJson on cancel.
+            GlossaryStatusIsError = false;
+            GlossaryStatusMessage = "Glossary 抽出を中断しました。";
+        }
+        catch (JsonException ex)
+        {
+            // Protect existing GlossaryDraftJson on JSON parse failure.
+            GlossaryStatusIsError = true;
+            GlossaryStatusMessage = $"Glossary 抽出 JSON パース失敗（既存ドラフトを保護しました）: {ex.Message}";
+        }
+        catch (HttpRequestException ex)
+        {
+            // Protect existing GlossaryDraftJson on network/CORS error.
+            GlossaryStatusIsError = true;
+            GlossaryStatusMessage = $"Glossary 抽出通信エラー（既存ドラフトを保護しました）: {ex.Message}";
+            if (!_llmSettings.UseMock)
+            {
+                ConnectionStatus = OllamaConnectionStatus.Error;
+                ShowCorsBanner = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Protect existing GlossaryDraftJson on unexpected error.
+            GlossaryStatusIsError = true;
+            GlossaryStatusMessage = $"Glossary 抽出エラー（既存ドラフトを保護しました）: {ex.Message}";
+        }
+        finally
+        {
+            await timerCts.CancelAsync();
+            try
+            {
+                await timerTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when stopping timer.
+            }
+
+            sw.Stop();
+            IsExtractingGlossary = false;
+            GlossaryBusyText = null;
+            _glossaryCts?.Dispose();
+            _glossaryCts = null;
+            NotifyStateChanged();
+        }
+    }
+
+    public void CancelGlossaryExtraction()
+    {
+        if (_glossaryCts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _glossaryCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed.
+        }
     }
 
     public void SetLaneMode(LaneDisplayMode mode)
@@ -125,7 +472,7 @@ public sealed class WorkspaceStateService : IDisposable
 
     public async Task SendDiscussionAsync(ForumPromptMode mode, string? poInput)
     {
-        if (IsBusy)
+        if (IsBusy || IsExtractingGlossary)
         {
             return;
         }
@@ -169,7 +516,7 @@ public sealed class WorkspaceStateService : IDisposable
 
     public async Task ExtractMapPatchAsync(string? extraInstruction = null)
     {
-        if (IsBusy)
+        if (IsBusy || IsExtractingGlossary)
         {
             return;
         }
@@ -421,8 +768,16 @@ public sealed class WorkspaceStateService : IDisposable
         _activeCts?.Dispose();
         _activeCts = new CancellationTokenSource();
         IsBusy = true;
-        BusyStatusText = busyText;
+        BusyStatusText = $"{busyText} 0.0s";
         NotifyStateChanged();
+
+        var sw = Stopwatch.StartNew();
+        using var timerCts = new CancellationTokenSource();
+        var timerTask = RunElapsedTimerAsync(busyText, sw, text =>
+        {
+            BusyStatusText = text;
+            NotifyStateChanged();
+        }, timerCts.Token);
 
         try
         {
@@ -437,6 +792,20 @@ public sealed class WorkspaceStateService : IDisposable
                 Text = "生成を中断しました。"
             });
         }
+        catch (HttpRequestException ex)
+        {
+            if (!_llmSettings.UseMock)
+            {
+                ConnectionStatus = OllamaConnectionStatus.Error;
+                ShowCorsBanner = true;
+            }
+
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = "system",
+                Text = $"通信エラー: {ex.Message}"
+            });
+        }
         catch (Exception ex)
         {
             Workspace.Messages.Add(new TrilogusChatMessage
@@ -447,6 +816,17 @@ public sealed class WorkspaceStateService : IDisposable
         }
         finally
         {
+            await timerCts.CancelAsync();
+            try
+            {
+                await timerTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when stopping timer.
+            }
+
+            sw.Stop();
             IsBusy = false;
             BusyStatusText = null;
             _activeCts?.Dispose();
@@ -454,6 +834,20 @@ public sealed class WorkspaceStateService : IDisposable
             RefreshDerivedState();
             await PersistAsync();
             NotifyStateChanged();
+        }
+    }
+
+    private static async Task RunElapsedTimerAsync(
+        string baseText,
+        Stopwatch stopwatch,
+        Action<string> onTick,
+        CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        while (await timer.WaitForNextTickAsync(ct))
+        {
+            var secs = stopwatch.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture);
+            onTick($"{baseText} {secs}s");
         }
     }
 
@@ -521,13 +915,15 @@ public sealed class WorkspaceStateService : IDisposable
         return $"E-{(max + 1).ToString(CultureInfo.InvariantCulture)}";
     }
 
-    private Task PersistAsync() => _storage.SaveAsync(ActivePresetKey, Workspace);
+    private Task PersistAsync() => _storage.SaveAsync(ActivePresetKey, Workspace, _llmSettings, GlossaryDraftJson);
 
     private void NotifyStateChanged() => OnChange?.Invoke();
 
     public void Dispose()
     {
         CancelOngoingRequest();
+        CancelGlossaryExtraction();
         _activeCts?.Dispose();
+        _glossaryCts?.Dispose();
     }
 }

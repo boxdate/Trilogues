@@ -1,3 +1,4 @@
+using Trilogus.Core.Bridge;
 using Trilogus.Core.Domain;
 using Trilogus.Core.Prompts;
 
@@ -7,7 +8,8 @@ public sealed record LlmChatRequest(
     ForumPromptMode Mode,
     string Prompt,
     bool ExpectJson = false,
-    TrilogusWorkspaceDocument? WorkspaceContext = null);
+    TrilogusWorkspaceDocument? WorkspaceContext = null,
+    KnowledgeGraphDocument? BaseDocumentContext = null);
 
 public sealed record LlmChatResponse(
     string Content,

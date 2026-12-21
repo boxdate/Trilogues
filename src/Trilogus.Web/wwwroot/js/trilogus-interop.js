@@ -189,6 +189,50 @@
             return window.confirm(message);
         },
 
+        async copyToClipboard(text) {
+            const value = typeof text === "string" ? text : "";
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                try {
+                    await navigator.clipboard.writeText(value);
+                    return true;
+                } catch {
+                    // Fallback below.
+                }
+            }
+
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = value;
+                ta.setAttribute("readonly", "");
+                ta.style.position = "fixed";
+                ta.style.top = "-9999px";
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand("copy");
+                document.body.removeChild(ta);
+                return Boolean(ok);
+            } catch {
+                return false;
+            }
+        },
+
+        downloadTextFile(filename, content, mimeType) {
+            const blob = new Blob([content ?? ""], {
+                type: mimeType || "application/json;charset=utf-8"
+            });
+            const url = URL.createObjectURL(blob);
+            try {
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = filename || "export.v2.json";
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        },
+
         registerCtrlEnterHandler(element, dotNetRef, methodName) {
             if (!element || !dotNetRef) {
                 return;

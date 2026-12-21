@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Trilogus.Core.Bridge;
 using Trilogus.Core.Domain;
+using Trilogus.Core.Presets;
 using Trilogus.Core.Prompts;
 
 namespace Trilogus.Web.Services;
@@ -24,7 +26,7 @@ public sealed class MockLlmClient : ILlmClient
             ForumPromptMode.Cicero => BuildCiceroReply(request.WorkspaceContext),
             ForumPromptMode.Cato => BuildCatoReply(request.WorkspaceContext),
             ForumPromptMode.Json => BuildJsonPatchReply(request.WorkspaceContext),
-            ForumPromptMode.Glossary => BuildGlossaryReply(),
+            ForumPromptMode.Glossary => BuildGlossaryReply(request.WorkspaceContext, request.BaseDocumentContext),
             _ => BuildBothReply(request.WorkspaceContext)
         };
 
@@ -213,9 +215,189 @@ public sealed class MockLlmClient : ILlmClient
         return JsonSerializer.Serialize(payload, ReqPipelineJsonOptions.Indented);
     }
 
-    private static string BuildGlossaryReply()
+    private static string BuildGlossaryReply(
+        TrilogusWorkspaceDocument? workspace,
+        KnowledgeGraphDocument? baseDocument)
     {
-        return "{\"newGlossaryTerms\":[],\"journeyInitialStates\":{}}";
+        if (workspace is null)
+        {
+            return JsonSerializer.Serialize(new GlossaryDraftPayload(), ReqPipelineJsonOptions.Indented);
+        }
+
+        var acceptedNodes = workspace.Nodes
+            .Where(n => n.Status == TrilogusNodeStatus.Accepted)
+            .ToList();
+        var acceptedJourneys = acceptedNodes
+            .Where(n => n.Kind == TrilogusNodeKind.JourneyStep)
+            .ToList();
+        var acceptedAcs = acceptedNodes
+            .Where(n => n.Kind == TrilogusNodeKind.AchievementCriterion)
+            .ToList();
+
+        // Round-trip mode: preserve existing glossary (do not duplicate), return only missing delta.
+        if (baseDocument is not null)
+        {
+            var existingTermIds = new HashSet<string>(
+                baseDocument.Glossary.Select(g => g.Id),
+                StringComparer.Ordinal);
+            var existingCanonicalNames = new HashSet<string>(
+                baseDocument.Glossary.Select(g => g.CanonicalName),
+                StringComparer.Ordinal);
+            var existingJourneyIds = new HashSet<string>(
+                baseDocument.Journeys.Select(j => j.Id),
+                StringComparer.Ordinal);
+            var existingAcIds = new HashSet<string>(
+                baseDocument.AchievementCriteria.Select(a => a.Id),
+                StringComparer.Ordinal);
+
+            var delta = new GlossaryDraftPayload();
+
+            var newAcs = acceptedAcs.Where(ac => !existingAcIds.Contains(ac.Id)).ToList();
+            if (newAcs.Count > 0)
+            {
+                var nextEvtNum = baseDocument.Glossary.Count(g =>
+                    string.Equals(g.ConceptType, ReqPipelineConceptTypes.Event, StringComparison.Ordinal)) + 1;
+                foreach (var ac in newAcs)
+                {
+                    var evtId = $"TERM-EVT-{nextEvtNum.ToString("D3", CultureInfo.InvariantCulture)}";
+                    var canonical = $"AcTrigger{nextEvtNum.ToString(CultureInfo.InvariantCulture)}";
+                    while (existingTermIds.Contains(evtId) || existingCanonicalNames.Contains(canonical))
+                    {
+                        nextEvtNum++;
+                        evtId = $"TERM-EVT-{nextEvtNum.ToString("D3", CultureInfo.InvariantCulture)}";
+                        canonical = $"AcTrigger{nextEvtNum.ToString(CultureInfo.InvariantCulture)}";
+                    }
+
+                    existingTermIds.Add(evtId);
+                    existingCanonicalNames.Add(canonical);
+                    delta.NewGlossaryTerms.Add(new ApprovedGlossaryTerm
+                    {
+                        Id = evtId,
+                        CanonicalName = canonical,
+                        DisplayName = $"{ac.Id} 実行トリガー",
+                        ConceptType = ReqPipelineConceptTypes.Event,
+                        Description = $"{ac.Id}（{ac.Title}）の操作トリガー。",
+                        Aliases = [],
+                        LogicalType = new GlossaryLogicalType { Kind = ReqPipelineLogicalTypeKinds.None, AllowedValues = [] }
+                    });
+                    nextEvtNum++;
+                }
+            }
+
+            var primaryLc = baseDocument.Glossary.FirstOrDefault(g =>
+                string.Equals(g.ConceptType, ReqPipelineConceptTypes.LifecycleState, StringComparison.Ordinal)
+                && g.LogicalType.AllowedValues.Count > 0);
+
+            foreach (var jrn in acceptedJourneys)
+            {
+                if (!existingJourneyIds.Contains(jrn.Id) && primaryLc is not null)
+                {
+                    delta.JourneyInitialStates[jrn.Id] = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [primaryLc.Id] = primaryLc.LogicalType.AllowedValues[0]
+                    };
+                }
+            }
+
+            return JsonSerializer.Serialize(delta, ReqPipelineJsonOptions.Indented);
+        }
+
+        // Initial export mode: if garbage preset document, return full garbage glossary draft.
+        if (string.Equals(workspace.DocMeta.DocumentId, "DOC-GARBAGE-GUIDE-001", StringComparison.Ordinal)
+            && acceptedJourneys.Any(j => string.Equals(j.Id, "JRN-001", StringComparison.Ordinal)))
+        {
+            var garbageDraft = BuiltInPresets.CreateGarbagePreset().GlossaryDraft;
+            return JsonSerializer.Serialize(garbageDraft, ReqPipelineJsonOptions.Indented);
+        }
+
+        if (acceptedAcs.Count == 0 && acceptedJourneys.Count == 0)
+        {
+            return JsonSerializer.Serialize(new GlossaryDraftPayload(), ReqPipelineJsonOptions.Indented);
+        }
+
+        var draft = new GlossaryDraftPayload();
+        var sysDisplayName = string.IsNullOrWhiteSpace(workspace.DocMeta.Title)
+            ? "対象システム"
+            : workspace.DocMeta.Title.Trim();
+
+        draft.NewGlossaryTerms.Add(new ApprovedGlossaryTerm
+        {
+            Id = "TERM-SYS-001",
+            CanonicalName = "TargetSystem",
+            DisplayName = sysDisplayName,
+            ConceptType = ReqPipelineConceptTypes.System,
+            Description = $"{sysDisplayName} の対象システム。",
+            Aliases = [],
+            LogicalType = new GlossaryLogicalType { Kind = ReqPipelineLogicalTypeKinds.None, AllowedValues = [] }
+        });
+
+        draft.NewGlossaryTerms.Add(new ApprovedGlossaryTerm
+        {
+            Id = "TERM-LC-001",
+            CanonicalName = "WorkflowState",
+            DisplayName = "処理状態",
+            ConceptType = ReqPipelineConceptTypes.LifecycleState,
+            Description = "イベントを受けて遷移する主役状態（Index 0 = Idle を初期状態とする）。",
+            Aliases = [],
+            LogicalType = new GlossaryLogicalType
+            {
+                Kind = ReqPipelineLogicalTypeKinds.Enum,
+                AllowedValues = ["Idle", "InProgress", "Completed"],
+                ValueLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["Idle"] = "待機中",
+                    ["InProgress"] = "処理中",
+                    ["Completed"] = "完了"
+                }
+            }
+        });
+
+        draft.NewGlossaryTerms.Add(new ApprovedGlossaryTerm
+        {
+            Id = "TERM-SV-001",
+            CanonicalName = "PreconditionState",
+            DisplayName = "前提条件状態",
+            ConceptType = ReqPipelineConceptTypes.StateVariable,
+            Description = "事前条件（ガード）として参照する外部条件。",
+            Aliases = [],
+            LogicalType = new GlossaryLogicalType
+            {
+                Kind = ReqPipelineLogicalTypeKinds.Enum,
+                AllowedValues = ["Normal", "Fallback"],
+                ValueLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["Normal"] = "通常",
+                    ["Fallback"] = "フォールバック"
+                }
+            }
+        });
+
+        var evtIndex = 1;
+        foreach (var ac in acceptedAcs)
+        {
+            draft.NewGlossaryTerms.Add(new ApprovedGlossaryTerm
+            {
+                Id = $"TERM-EVT-{evtIndex.ToString("D3", CultureInfo.InvariantCulture)}",
+                CanonicalName = $"UserAction{evtIndex.ToString(CultureInfo.InvariantCulture)}",
+                DisplayName = $"{ac.Id} 操作イベント",
+                ConceptType = ReqPipelineConceptTypes.Event,
+                Description = $"{ac.Id}（{ac.Title}）に対応する操作トリガー。",
+                Aliases = [],
+                LogicalType = new GlossaryLogicalType { Kind = ReqPipelineLogicalTypeKinds.None, AllowedValues = [] }
+            });
+            evtIndex++;
+        }
+
+        foreach (var jrn in acceptedJourneys)
+        {
+            draft.JourneyInitialStates[jrn.Id] = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["TERM-LC-001"] = "Idle",
+                ["TERM-SV-001"] = "Normal"
+            };
+        }
+
+        return JsonSerializer.Serialize(draft, ReqPipelineJsonOptions.Indented);
     }
 
     private static TrilogusNode? FindAnchorAc(TrilogusWorkspaceDocument? workspace)

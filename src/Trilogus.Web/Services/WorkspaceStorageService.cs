@@ -10,6 +10,8 @@ public sealed class PersistedWorkspaceEnvelope
 {
     public string PresetKey { get; set; } = BuiltInPresets.KeyGarbage;
     public TrilogusWorkspaceDocument Workspace { get; set; } = new();
+    public LlmConnectionSettings? LlmSettings { get; set; }
+    public string? GlossaryDraftJson { get; set; }
 }
 
 public sealed class WorkspaceStorageService
@@ -42,6 +44,15 @@ public sealed class WorkspaceStorageService
                         envelope.PresetKey = BuiltInPresets.KeyGarbage;
                     }
 
+                    envelope.LlmSettings ??= new LlmConnectionSettings();
+                    envelope.LlmSettings.Normalize();
+
+                    if (envelope.GlossaryDraftJson is null)
+                    {
+                        var fallbackPreset = TryGetPreset(envelope.PresetKey);
+                        envelope.GlossaryDraftJson = SerializeGlossaryDraft(fallbackPreset.GlossaryDraft);
+                    }
+
                     return envelope;
                 }
             }
@@ -59,18 +70,26 @@ public sealed class WorkspaceStorageService
         return new PersistedWorkspaceEnvelope
         {
             PresetKey = preset.Key,
-            Workspace = preset.Workspace
+            Workspace = preset.Workspace,
+            LlmSettings = new LlmConnectionSettings(),
+            GlossaryDraftJson = SerializeGlossaryDraft(preset.GlossaryDraft)
         };
     }
 
-    public async Task SaveAsync(string presetKey, TrilogusWorkspaceDocument workspace)
+    public async Task SaveAsync(
+        string presetKey,
+        TrilogusWorkspaceDocument workspace,
+        LlmConnectionSettings llmSettings,
+        string glossaryDraftJson)
     {
         try
         {
             var envelope = new PersistedWorkspaceEnvelope
             {
                 PresetKey = presetKey,
-                Workspace = workspace
+                Workspace = workspace,
+                LlmSettings = llmSettings.Clone(),
+                GlossaryDraftJson = glossaryDraftJson
             };
             var json = JsonSerializer.Serialize(envelope, ReqPipelineJsonOptions.Default);
             await _jsRuntime.InvokeVoidAsync("trilogusInterop.saveStorage", StorageKey, json);
@@ -78,6 +97,23 @@ public sealed class WorkspaceStorageService
         catch (JSException)
         {
             // Ignore storage quota or private-mode errors gracefully.
+        }
+    }
+
+    public static string SerializeGlossaryDraft(GlossaryDraftPayload draft)
+    {
+        return JsonSerializer.Serialize(draft, ReqPipelineJsonOptions.Indented);
+    }
+
+    private static TrilogusPreset TryGetPreset(string presetKey)
+    {
+        try
+        {
+            return BuiltInPresets.GetByKey(presetKey);
+        }
+        catch (ArgumentException)
+        {
+            return BuiltInPresets.CreateGarbagePreset();
         }
     }
 }
