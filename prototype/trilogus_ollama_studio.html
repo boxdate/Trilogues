@@ -1,0 +1,2940 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Trilogus v1.4 — LOGUS（共和制ローマ対話広場）× ReqPipeline v2.3.1 Bridge</title>
+<style>
+  :root {
+    --bg-app: #0f172a;
+    --bg-panel: #1e293b;
+    --bg-card: #1e293b;
+    --bg-card-hover: #263349;
+    --bg-input: #0b1120;
+    --border: #334155;
+    --border-light: #475569;
+    --text-main: #f1f5f9;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --accent-blue: #38bdf8;
+    --accent-indigo: #818cf8;
+    --accent-emerald: #34d399;
+    --accent-amber: #fbbf24;
+    --accent-rose: #fb7185;
+    --accent-purple: #c084fc;
+    --accent-pink: #f472b6;
+    --accent-cyan: #22d3ee;
+    --proposed-border: #f59e0b;
+    --proposed-bg: rgba(245, 158, 11, 0.08);
+    --highlight-bg: rgba(56, 189, 248, 0.14);
+    --highlight-border: #38bdf8;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: var(--bg-app);
+    color: var(--text-main);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 13px;
+  }
+
+  /* Header */
+  header {
+    background: #0b1120;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .brand-badge {
+    background: linear-gradient(135deg, #0284c7, #6366f1);
+    color: #fff;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .sub-badge {
+    background: rgba(52, 211, 153, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    color: #6ee7b7;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .conn-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .conn-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+  .conn-group label {
+    color: var(--text-muted);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .conn-group input[type="text"], .conn-group select {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    color: var(--text-main);
+    border-radius: 4px;
+    padding: 3px 6px;
+    font-size: 12px;
+    outline: none;
+  }
+  .conn-group input[type="text"]:focus, .conn-group select:focus {
+    border-color: var(--accent-blue);
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    display: inline-block;
+  }
+  .status-dot.ok { background: var(--accent-emerald); box-shadow: 0 0 6px var(--accent-emerald); }
+  .status-dot.err { background: var(--accent-rose); box-shadow: 0 0 6px var(--accent-rose); }
+
+  button {
+    background: var(--bg-panel);
+    color: var(--text-main);
+    border: 1px solid var(--border-light);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: #334155; border-color: #64748b; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #0369a1; }
+  button.emerald { background: #059669; border-color: #34d399; color: #fff; font-weight: 600; }
+  button.emerald:hover:not(:disabled) { background: #047857; }
+  button.amber { background: #d97706; border-color: #fbbf24; color: #fff; font-weight: 600; }
+  button.amber:hover:not(:disabled) { background: #b45309; }
+  button.purple { background: #7c3aed; border-color: #a78bfa; color: #fff; font-weight: 600; }
+  button.purple:hover:not(:disabled) { background: #6d28d9; }
+  button.danger { background: rgba(225, 29, 72, 0.15); border-color: #fb7185; color: #fda4af; }
+  button.danger:hover:not(:disabled) { background: rgba(225, 29, 72, 0.3); }
+
+  .banner {
+    background: rgba(245, 158, 11, 0.12);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fde68a;
+    padding: 7px 14px;
+    font-size: 12px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .banner code {
+    background: rgba(0, 0, 0, 0.4);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #38bdf8;
+  }
+
+  /* Workspace */
+  .workspace {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* Left Pane: Chat */
+  .chat-pane {
+    width: 400px;
+    min-width: 320px;
+    max-width: 50vw;
+    background: #0b1120;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .rag-box {
+    border-bottom: 1px solid var(--border);
+    background: #111827;
+  }
+  .rag-header {
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    user-select: none;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .rag-header:hover { color: var(--text-main); }
+  .rag-body { padding: 0 12px 10px 12px; }
+  .rag-body textarea {
+    width: 100%;
+    height: 62px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    color: #cbd5e1;
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    resize: vertical;
+    font-family: inherit;
+  }
+
+  .chat-log {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .msg { display: flex; flex-direction: column; gap: 4px; max-width: 94%; }
+  .msg.po { align-self: flex-end; }
+  .msg.ai, .msg.system { align-self: flex-start; }
+  .msg-meta { font-size: 11px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+  .msg.po .msg-meta { justify-content: flex-end; }
+  .msg-bubble {
+    padding: 9px 12px;
+    border-radius: 10px;
+    line-height: 1.55;
+    word-break: break-word;
+    white-space: pre-wrap;
+  }
+  .msg.po .msg-bubble { background: #1d4ed8; color: #eff6ff; border-bottom-right-radius: 2px; }
+  .msg.ai .msg-bubble { background: var(--bg-panel); border: 1px solid var(--border); border-bottom-left-radius: 2px; }
+  .msg.system .msg-bubble {
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: #a7f3d0;
+    font-size: 12px;
+  }
+  .role-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 11px;
+    margin-right: 4px;
+  }
+  .role-dev { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+  .role-qa { background: rgba(192, 132, 252, 0.2); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.4); }
+  .role-po-ask { background: rgba(251, 191, 36, 0.2); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4); }
+
+  .chat-composer {
+    border-top: 1px solid var(--border);
+    padding: 10px 12px;
+    background: #111827;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .chat-composer textarea {
+    width: 100%;
+    height: 62px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-light);
+    color: var(--text-main);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 13px;
+    line-height: 1.45;
+    resize: none;
+    font-family: inherit;
+    outline: none;
+  }
+  .chat-composer textarea:focus { border-color: var(--accent-blue); }
+  .composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .composer-left, .composer-right { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+  /* Right Pane: 6-Lane Canvas */
+  .canvas-pane {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: radial-gradient(circle at 20% 20%, #162033 0%, #0f172a 100%);
+  }
+  .canvas-toolbar {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .proposal-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    padding: 4px 10px;
+    border-radius: 6px;
+    color: #fde68a;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .lint-badge {
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .lint-badge.clean { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .lint-badge.warn { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }
+
+  .lanes-scroll {
+    flex: 1;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 12px;
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .lane-col {
+    min-width: 245px;
+    width: 245px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .lane-col.evidence-lane {
+    background: rgba(30, 27, 54, 0.55);
+    border-color: rgba(192, 132, 252, 0.35);
+  }
+  .lane-divider {
+    width: 2px;
+    min-width: 2px;
+    background: linear-gradient(180deg, transparent, rgba(192, 132, 252, 0.6), transparent);
+    margin: 12px 2px;
+    position: relative;
+  }
+  .lane-header {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 12px;
+    background: rgba(30, 41, 59, 0.65);
+  }
+  .lane-title-wrap { display: flex; align-items: center; gap: 6px; }
+  .lane-dot { width: 9px; height: 9px; border-radius: 3px; }
+  .lane-count {
+    background: var(--bg-input);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-size: 11px;
+  }
+  .lane-cards {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .node-card {
+    background: var(--bg-card);
+    border: 1.5px solid var(--border-light);
+    border-radius: 7px;
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .node-card:hover { background: var(--bg-card-hover); }
+  .node-card.proposed { border-style: dashed; border-width: 2px; border-color: var(--proposed-border); background: var(--proposed-bg); }
+  .node-card.selected { border-color: var(--highlight-border); background: var(--highlight-bg); box-shadow: 0 0 0 1px var(--highlight-border); }
+  .node-card.related { border-color: rgba(56, 189, 248, 0.65); background: rgba(56, 189, 248, 0.07); }
+
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .node-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.16);
+    color: #e2e8f0;
+  }
+  .node-card.proposed .node-id { background: rgba(245, 158, 11, 0.25); color: #fde68a; }
+  .card-actions { display: flex; align-items: center; gap: 3px; }
+  .icon-btn { padding: 2px 5px; font-size: 10.5px; border-radius: 4px; line-height: 1.2; }
+  .node-title { font-weight: 600; font-size: 12.5px; line-height: 1.4; color: #f8fafc; }
+  .node-desc { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+  .bdd-box {
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 7px;
+    font-size: 11px;
+    line-height: 1.4;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .bdd-row span.kw { font-weight: 700; color: var(--accent-cyan); margin-right: 4px; font-size: 10px; }
+  .tags-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag-pill {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(192, 132, 252, 0.16);
+    color: #e9d5ff;
+    border: 1px solid rgba(192, 132, 252, 0.35);
+  }
+  .links-row {
+    border-top: 1px dashed rgba(148, 163, 184, 0.25);
+    padding-top: 4px;
+    margin-top: 2px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .link-chip {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .link-chip.invalid { border-color: var(--accent-rose); color: #fda4af; }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.8);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 16px;
+  }
+  .modal {
+    background: var(--bg-panel);
+    border: 1px solid var(--border-light);
+    border-radius: 10px;
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  }
+  .modal.wide { max-width: 1060px; }
+  .modal-header {
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 14px;
+    background: #111827;
+  }
+  .modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .modal-footer {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background: #111827;
+  }
+  .form-field { display: flex; flex-direction: column; gap: 4px; }
+  .form-field label { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+  .form-field input, .form-field select, .form-field textarea {
+    background: var(--bg-input);
+    border: 1px solid var(--border-light);
+    color: var(--text-main);
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-family: inherit;
+  }
+
+  /* Export Bridge Grid */
+  .bridge-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 14px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .bridge-grid { grid-template-columns: 1fr; } }
+  .bridge-section {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .bridge-section-title {
+    font-weight: 700;
+    font-size: 12.5px;
+    color: #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .meta-row {
+    display: grid;
+    grid-template-columns: 1.4fr 0.7fr 0.7fr;
+    gap: 8px;
+  }
+  .pill-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .info-pill {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+  }
+  .info-pill.ok { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+  .info-pill.warn { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+  .info-pill.err { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+
+  .lint-list {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    max-height: 130px;
+    overflow-y: auto;
+  }
+  .lint-list li.err-item { color: #fda4af; }
+  .lint-list li.warn-item { color: #fde68a; }
+  .lint-list li.info-item { color: #93c5fd; }
+
+  pre.code-export, textarea.code-edit {
+    background: #090d16;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px;
+    font-size: 11.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #bae6fd;
+    overflow: auto;
+    margin: 0;
+    width: 100%;
+    line-height: 1.45;
+  }
+  pre.code-export { max-height: 360px; }
+  textarea.code-edit { min-height: 170px; resize: vertical; color: #e2e8f0; }
+
+  /* === Roman Republic Forum ("LOGUS") Theme for Chat Pane === */
+  :root {
+    --roman-gold: #d4af37;
+    --roman-gold-soft: rgba(212, 175, 55, 0.28);
+    --roman-gold-bg: rgba(212, 175, 55, 0.1);
+    --roman-stone: #12101a;
+    --roman-stone-panel: #191625;
+    --cicero-accent: #60a5fa;
+    --cicero-bg: rgba(59, 130, 246, 0.12);
+    --cicero-border: rgba(96, 165, 250, 0.45);
+    --cato-accent: #f87171;
+    --cato-bg: rgba(220, 38, 38, 0.12);
+    --cato-border: rgba(248, 113, 113, 0.48);
+  }
+  .roman-badge {
+    background: linear-gradient(135deg, #92400e, #b45309 45%, #d97706) !important;
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    letter-spacing: 0.03em;
+  }
+  .chat-pane {
+    background: radial-gradient(circle at 50% 0%, #1c1829 0%, var(--roman-stone) 58%) !important;
+    border-right: 1px solid var(--roman-gold-soft) !important;
+  }
+  .forum-header {
+    background: linear-gradient(180deg, rgba(212, 175, 55, 0.14) 0%, rgba(25, 22, 37, 0.92) 100%);
+    border-bottom: 1px solid var(--roman-gold-soft);
+    padding: 9px 13px 8px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    position: relative;
+  }
+  .forum-header::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--roman-gold) 0px,
+      var(--roman-gold) 8px,
+      transparent 8px,
+      transparent 12px
+    );
+    opacity: 0.65;
+  }
+  .forum-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .forum-title {
+    font-family: Georgia, "Times New Roman", "Yu Mincho", "Hiragino Mincho ProN", serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #f3e2b3;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .forum-latin {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: rgba(212, 175, 55, 0.78);
+    text-transform: uppercase;
+  }
+  .forum-roster {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11px;
+  }
+  .roster-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .roster-pill.cicero {
+    background: var(--cicero-bg);
+    border: 1px solid var(--cicero-border);
+    color: #93c5fd;
+  }
+  .roster-pill.cato {
+    background: var(--cato-bg);
+    border: 1px solid var(--cato-border);
+    color: #fca5a5;
+  }
+  .roster-pill.po {
+    background: var(--roman-gold-bg);
+    border: 1px solid var(--roman-gold-soft);
+    color: #fde68a;
+  }
+  .rag-box {
+    background: rgba(18, 16, 26, 0.92) !important;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.18) !important;
+  }
+  .msg.po .msg-bubble {
+    background: linear-gradient(135deg, #1e3a5f, #1d4ed8) !important;
+    border: 1px solid rgba(212, 175, 55, 0.45);
+    color: #f8fafc;
+  }
+  .msg.ai .msg-bubble {
+    background: var(--roman-stone-panel) !important;
+    border: 1px solid rgba(212, 175, 55, 0.22) !important;
+    padding: 10px 12px;
+  }
+  .msg.ai .msg-bubble.forum-structured {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    white-space: normal;
+  }
+  .speech-block {
+    border-left: 3px solid var(--border-light);
+    padding: 4px 0 4px 9px;
+    white-space: pre-wrap;
+    line-height: 1.55;
+  }
+  .speech-block.cicero {
+    border-left-color: var(--cicero-accent);
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.08) 0%, transparent 100%);
+    border-radius: 0 6px 6px 0;
+  }
+  .speech-block.cato {
+    border-left-color: var(--cato-accent);
+    background: linear-gradient(90deg, rgba(220, 38, 38, 0.08) 0%, transparent 100%);
+    border-radius: 0 6px 6px 0;
+  }
+  .speech-block.po-ask {
+    border-left-color: var(--roman-gold);
+    background: linear-gradient(90deg, rgba(212, 175, 55, 0.11) 0%, transparent 100%);
+    border-radius: 0 6px 6px 0;
+    padding: 6px 8px 6px 9px;
+  }
+  .speech-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 3px;
+  }
+  .role-dev {
+    background: var(--cicero-bg) !important;
+    color: #93c5fd !important;
+    border: 1px solid var(--cicero-border) !important;
+    font-family: Georgia, "Yu Mincho", serif;
+  }
+  .role-qa {
+    background: var(--cato-bg) !important;
+    color: #fca5a5 !important;
+    border: 1px solid var(--cato-border) !important;
+    font-family: Georgia, "Yu Mincho", serif;
+  }
+  .role-po-ask {
+    background: var(--roman-gold-bg) !important;
+    color: #fde68a !important;
+    border: 1px solid var(--roman-gold-soft) !important;
+    font-family: Georgia, "Yu Mincho", serif;
+  }
+  .role-sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .chat-composer {
+    background: #14121d !important;
+    border-top: 1px solid var(--roman-gold-soft) !important;
+  }
+  button.cicero-btn {
+    background: rgba(59, 130, 246, 0.14);
+    border-color: var(--cicero-border);
+    color: #bfdbfe;
+  }
+  button.cicero-btn:hover:not(:disabled) {
+    background: rgba(59, 130, 246, 0.28);
+  }
+  button.cato-btn {
+    background: rgba(220, 38, 38, 0.14);
+    border-color: var(--cato-border);
+    color: #fecaca;
+  }
+  button.cato-btn:hover:not(:disabled) {
+    background: rgba(220, 38, 38, 0.28);
+  }
+
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="brand-badge roman-badge">🏛️ Trilogus v1.4</span>
+    <span>WDD Studio</span>
+    <span class="sub-badge">LOGUS（キケロ × カトー）│ 6レーン AC止め × ReqPipeline v2.3.1</span>
+  </div>
+
+  <div class="conn-bar">
+    <div class="conn-group">
+      <span id="connDot" class="status-dot" title="Ollama接続状態"></span>
+      <label>Endpoint</label>
+      <input type="text" id="ollamaUrl" value="http://localhost:11434" style="width:155px;" />
+      <label>Model</label>
+      <input type="text" id="ollamaModel" value="trilogus" style="width:82px;" />
+      <label title="Ollama Thinkingをオフにして高速化">
+        <input type="checkbox" id="noThinkChk" checked /> nothink
+      </label>
+      <button onclick="testConnection()">🔌 接続確認</button>
+    </div>
+
+    <div class="conn-group">
+      <label>お題</label>
+      <select id="presetSelect" onchange="loadPreset(this.value)">
+        <option value="garbage">ゴミ出し案内アプリ（E2E検証用：RAT〜TS完備）</option>
+        <option value="cafe">カフェのモバイルオーダー（最初から）</option>
+        <option value="empty">新規プロジェクト（空から開始）</option>
+      </select>
+    </div>
+
+    <button onclick="openNodeModal()">＋ ノード追加</button>
+    <button class="purple" onclick="openExportBridge()">🚀 Export Bridge (ReqPipeline v2.3.1)</button>
+  </div>
+</header>
+
+<div id="corsBanner" class="banner">
+  <div>
+    ⚠️ <strong>Ollama に接続できませんでした。</strong> systemd 側で <code>OLLAMA_ORIGINS="*"</code> を許可して再起動してください（<code>sudo systemctl edit ollama</code> → <code>sudo systemctl restart ollama</code>）。
+  </div>
+  <button onclick="document.getElementById('corsBanner').style.display='none'">閉じる</button>
+</div>
+
+<div class="workspace">
+  <!-- Left Pane: Roman Forum "LOGUS" Chat -->
+  <section class="chat-pane">
+    <div class="forum-header">
+      <div class="forum-title-row">
+        <span class="forum-title">🏛️ LOGUS — 対話の広場</span>
+        <span class="forum-latin">FORUM · RES PUBLICA</span>
+      </div>
+      <div class="forum-roster">
+        <span class="roster-pill cicero" title="Dev AI：弁論家・体験と制約の整理役">📜 キケロ (Dev)</span>
+        <span class="roster-pill cato" title="QA AI：監察官・境界値と品質の番人">⚖️ カトー (QA)</span>
+        <span class="roster-pill po" title="人間：最終合意を下す議長">🏛️ PO (議長)</span>
+      </div>
+    </div>
+
+    <div class="rag-box">
+      <div class="rag-header" onclick="toggleRag()">
+        <span>📜 法典・既存業務ルール（RAG — 広場の前提）</span>
+        <span id="ragToggleIcon">▼</span>
+      </div>
+      <div id="ragBody" class="rag-body">
+        <textarea id="ragInput" placeholder="広場の前提となる業務ルールや制約を1行ずつ入力..."></textarea>
+      </div>
+    </div>
+
+    <div id="chatLog" class="chat-log"></div>
+
+    <div class="chat-composer">
+      <textarea id="chatInput" placeholder="議長（PO）として広場へ問いかける... (Ctrl+Enter でキケロ＆カトーへ送信)"></textarea>
+      <div class="composer-actions">
+        <div class="composer-left">
+          <button id="btnBoth" class="primary" onclick="sendChat('both')">🏛️ 広場で議論</button>
+          <button id="btnDev" class="cicero-btn" onclick="sendChat('dev')" title="キケロ（Dev）に意見を求める">📜 キケロ</button>
+          <button id="btnQa" class="cato-btn" onclick="sendChat('qa')" title="カトー（QA）に検証観点を求める">⚖️ カトー</button>
+          <button id="btnAbort" class="danger" style="display:none;" onclick="abortRequest()">⏹ 中断</button>
+        </div>
+        <div class="composer-right">
+          <button id="btnJson" class="amber" onclick="extractToMap()" title="広場の合意内容を6レーン点線カードとしてマップへ刻む">✨ 合意を刻む ([JSON])</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Pane: 6-Lane Canvas -->
+  <section class="canvas-pane">
+    <div class="canvas-toolbar">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span style="font-weight:700;color:#e2e8f0;">Trilogus 6レーン・マップ</span>
+        <span style="font-size:11px;color:var(--text-muted);">[1〜4: ReqPipeline引継骨格] │ [5〜6: ACを鍛えるTV/TS根拠]</span>
+        <span id="lintBadge" class="lint-badge clean" onclick="showLintDetails()">✓ 6レーン整合性 OK</span>
+      </div>
+
+      <div id="proposalBar" class="proposal-bar">
+        <span id="proposalCountText">✨ 未承認の点線提案: 0件</span>
+        <button class="emerald" style="padding:3px 8px;font-size:11.5px;" onclick="acceptAllProposed()">✅ すべて承認</button>
+        <button class="danger" style="padding:3px 8px;font-size:11.5px;" onclick="rejectAllProposed()">✕ すべて却下</button>
+      </div>
+    </div>
+
+    <div id="lanesContainer" class="lanes-scroll"></div>
+  </section>
+</div>
+
+<!-- Node Add/Edit Modal -->
+<div id="nodeModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-header">
+      <span id="nodeModalTitle">ノード追加 / 編集</span>
+      <button onclick="closeModal('nodeModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editNodeId" />
+      <div class="form-field">
+        <label>レーン (kind)</label>
+        <select id="editNodeKind" onchange="toggleBddFields()">
+          <option value="wish">1. wish（要望 / RAT-###）</option>
+          <option value="journey_step">2. journey_step（体験・ジャーニー枠 / JRN-###）</option>
+          <option value="user_story">3. user_story（ユーザーストーリー / US-###）</option>
+          <option value="achievement_criterion">4. achievement_criterion（達成基準 / AC-###）</option>
+          <option value="test_viewpoint">5. test_viewpoint（テスト観点・根拠 / TV-###）</option>
+          <option value="test_spec">6. test_spec（テスト仕様・根拠BDD / TS-###）</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <label>タイトル</label>
+        <input type="text" id="editNodeTitle" placeholder="簡潔なタイトル" />
+      </div>
+      <div class="form-field">
+        <label>詳細説明（任意）</label>
+        <textarea id="editNodeDesc" rows="2" placeholder="補足説明や条件"></textarea>
+      </div>
+      <div class="form-field" id="stakeholderField" style="display:none;">
+        <label>ステークホルダー（Wish / RAT 用）</label>
+        <input type="text" id="editNodeStakeholder" placeholder="例: 住民（アプリ利用者）" />
+      </div>
+      <div class="form-field">
+        <label>上流（親）ノードとの接続（任意）</label>
+        <select id="editNodeParent"></select>
+      </div>
+      <div id="bddFieldsGroup" style="display:none;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:8px;">
+        <div class="form-field">
+          <label>Viewpoint Tags（カンマ区切り）</label>
+          <input type="text" id="editNodeTags" placeholder="Boundary, Exception" />
+        </div>
+        <div id="bddOnlyInputs" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="form-field">
+            <label>Given（前提条件）</label>
+            <input type="text" id="editNodeGiven" placeholder="〇〇の状態である" />
+          </div>
+          <div class="form-field">
+            <label>When（操作・トリガー）</label>
+            <input type="text" id="editNodeWhen" placeholder="ユーザーが△△する" />
+          </div>
+          <div class="form-field">
+            <label>Then（期待結果）</label>
+            <input type="text" id="editNodeThen" placeholder="□□と表示される" />
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <div></div>
+      <div style="display:flex;gap:8px;">
+        <button onclick="closeModal('nodeModal')">キャンセル</button>
+        <button class="primary" onclick="saveNodeFromModal()">保存する</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Export Bridge Modal (ReqPipeline v2.3.1) -->
+<div id="exportModal" class="modal-backdrop">
+  <div class="modal wide">
+    <div class="modal-header">
+      <span>🚀 Trilogus → ReqPipeline v2.3.1 Export Bridge（AC止め・TS根拠刻印・所有権部分マージ）</span>
+      <button onclick="closeModal('exportModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="bridge-grid">
+        <!-- Left Column: Inputs & Controls -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <!-- Step 1: Metadata & Base ReqPipeline JSON -->
+          <div class="bridge-section">
+            <div class="bridge-section-title">
+              <span>1. ドキュメント設定 ＆ 既存 ReqPipeline JSON（2回目以降の往復用）</span>
+            </div>
+            <div class="meta-row">
+              <div class="form-field">
+                <label>documentId（安定ID）</label>
+                <input type="text" id="expDocId" value="DOC-GARBAGE-GUIDE-001" oninput="rebuildBridgePreview()" />
+              </div>
+              <div class="form-field">
+                <label>documentVersion（vなし）</label>
+                <input type="text" id="expDocVer" value="0.1.0" oninput="rebuildBridgePreview()" />
+              </div>
+              <div class="form-field">
+                <label>schemaVersion</label>
+                <select id="expSchemaVer" onchange="rebuildBridgePreview()">
+                  <option value="2.2" selected>"2.2" (推奨)</option>
+                  <option value="2.3">"2.3"</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-field">
+              <label>ドキュメントタイトル</label>
+              <input type="text" id="expDocTitle" value="ゴミ出し案内アプリ" oninput="rebuildBridgePreview()" />
+            </div>
+
+            <div style="border-top:1px dashed var(--border);padding-top:8px;display:flex;flex-direction:column;gap:7px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">ベース ReqPipeline JSON（部分マージ＆Glossary再利用）</span>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <label class="button-like" style="background:var(--bg-panel);border:1px solid var(--border-light);border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer;">
+                    📂 JSON読込
+                    <input type="file" id="baseJsonFile" accept=".json" style="display:none;" onchange="handleBaseFileUpload(event)" />
+                  </label>
+                  <button style="padding:3px 8px;font-size:11px;" onclick="loadSampleBaseJson()">🧪 往復E2Eサンプル読込</button>
+                  <button id="clearBaseBtn" class="danger" style="padding:3px 8px;font-size:11px;display:none;" onclick="clearBaseJson()">✕ 解除（初回モード）</button>
+                </div>
+              </div>
+              <div id="baseStatusPills" class="pill-bar">
+                <span class="info-pill">初回エクスポートモード（ベースなし / requirements: []）</span>
+              </div>
+              <label style="font-size:11px;color:var(--text-muted);display:flex;align-items:center;gap:5px;">
+                <input type="checkbox" id="stampTsEvidenceChk" checked onchange="rebuildBridgePreview()" />
+                TS の境界・例外条件と <code>[Trilogus: TV-..., TS-...]</code> 根拠メモを AC.description へ自動刻印する
+              </label>
+            </div>
+          </div>
+
+          <!-- Step 2: Glossary Skeleton & Initial States -->
+          <div class="bridge-section">
+            <div class="bridge-section-title">
+              <span>2. Glossary スケルトン ＆ Journey initialStates（LLM提案 / 手動微調整）</span>
+              <button id="btnExtractGlossary" class="purple" style="padding:4px 9px;font-size:11.5px;" onclick="extractGlossaryViaOllama()">🤖 Ollamaで抽出 ([GLOSSARY])</button>
+            </div>
+            <div id="glossaryStatusMsg" style="font-size:11.5px;color:var(--text-muted);">
+              Event必須抽出（各AC最低1件）・<code>LifecycleState</code>（FSM対象・Index 0＝初期状態）と<code>StateVariable</code>（ガード条件）の仕分け・既存<code>TERM-xxx</code>再利用を自動適用します。
+            </div>
+            <textarea id="glossaryDraftInput" class="code-edit" oninput="rebuildBridgePreview()" spellcheck="false"></textarea>
+          </div>
+        </div>
+
+        <!-- Right Column: Preflight Linter, Merge Diff, Output JSON -->
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <!-- Step 3: Preflight Linter & Merge Summary -->
+          <div class="bridge-section">
+            <div class="bridge-section-title">
+              <span>3. ReqPipeline v2.3.1 プリフライト検証 ＆ 所有権マージ結果</span>
+              <span id="bridgeVerdictPill" class="info-pill ok">Error: 0 / Warning: 0</span>
+            </div>
+            <div id="mergeSummaryPills" class="pill-bar"></div>
+            <ul id="bridgeLintList" class="lint-list"></ul>
+          </div>
+
+          <!-- Step 4: Output Preview -->
+          <div class="bridge-section">
+            <div class="bridge-section-title">
+              <span>4. エクスポート JSON プレビュー（<code>KnowledgeGraphDocument</code>）</span>
+              <span id="exportFileNameLabel" style="font-family:monospace;font-size:11px;color:var(--accent-blue);"></span>
+            </div>
+            <pre id="exportPreview" class="code-export"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <div style="font-size:11.5px;color:var(--text-muted);">
+        ※ <code>requirements</code> / <code>behaviorCatalog</code> / <code>journeys[].steps</code> / <code>AC.linkedCompositeIds</code> は ReqPipeline 所有領域として安全保護されます。
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button onclick="copyExportJson()">📋 コピー</button>
+        <button id="btnDownloadExport" class="emerald" onclick="downloadExportJson()">⬇️ ReqPipeline JSON ダウンロード</button>
+        <button onclick="closeModal('exportModal')">閉じる</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// 1. Trilogus 6-Lane Specification (AC-Stop)
+// ==========================================
+const LANES = [
+  { kind: "wish", label: "1. Wish", sub: "要望 (RAT)", prefix: "RAT", color: "#38bdf8", group: "core" },
+  { kind: "journey_step", label: "2. Journey", sub: "体験枠 (JRN)", prefix: "JRN", color: "#818cf8", group: "core" },
+  { kind: "user_story", label: "3. User Story", sub: "ストーリー (US)", prefix: "US", color: "#34d399", group: "core" },
+  { kind: "achievement_criterion", label: "4. AC", sub: "達成基準 (AC)", prefix: "AC", color: "#fbbf24", group: "core" },
+  { kind: "test_viewpoint", label: "5. Viewpoint", sub: "根拠観点 (TV)", prefix: "TV", color: "#c084fc", group: "evidence" },
+  { kind: "test_spec", label: "6. Test Spec", sub: "根拠BDD (TS)", prefix: "TS", color: "#f472b6", group: "evidence" }
+];
+
+const KIND_TO_META = Object.fromEntries(LANES.map(l => [l.kind, l]));
+
+const ALLOWED_TRANSITIONS = {
+  "wish->journey_step": "motivates",
+  "journey_step->journey_step": "next_step",
+  "journey_step->user_story": "focuses_on",
+  "user_story->achievement_criterion": "derives_ac",
+  "achievement_criterion->test_viewpoint": "verifies",
+  "test_viewpoint->test_spec": "refines_test"
+};
+
+const SYMBOL_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+const VALID_CONCEPT_TYPES = new Set(["System", "Actor", "DomainObject", "Attribute", "Event", "StateVariable", "LifecycleState"]);
+
+// ==========================================
+// 2. Application State
+// ==========================================
+let state = {
+  nodes: [],
+  edges: [],
+  messages: [],
+  selectedNodeId: null,
+  lintErrors: [],
+  docMeta: {
+    documentId: "DOC-GARBAGE-GUIDE-001",
+    documentVersion: "0.1.0",
+    schemaVersion: "2.2",
+    title: "ゴミ出し案内アプリ"
+  }
+};
+
+let baseReqPipelineDoc = null; // 既存 ReqPipeline JSON（2回目以降の往復用）
+let lastBuiltExportDoc = null;
+let lastLintSummary = { errors: [], warnings: [], infos: [] };
+let abortController = null;
+let timerInterval = null;
+
+// ==========================================
+// 3. Presets & E2E Sample Base JSON
+// ==========================================
+const DEFAULT_GLOSSARY_DRAFT = {
+  newGlossaryTerms: [
+    {
+      id: "TERM-SYS-001",
+      canonicalName: "GarbageGuideApp",
+      displayName: "ゴミ出し案内アプリ",
+      conceptType: "System",
+      description: "登録済み自治体の収集スケジュールに基づき、翌日のゴミ種類を案内し自治体選択を管理するアプリケーション。",
+      aliases: [],
+      logicalType: { kind: "None", allowedValues: [] }
+    },
+    {
+      id: "TERM-LC-001",
+      canonicalName: "CollectionDisplayState",
+      displayName: "収集表示状態",
+      conceptType: "LifecycleState",
+      description: "翌日のゴミ収集案内の画面表示状態（FSM主役状態）。初期状態は Index 0 の Unknown（不明）とし、判定不能時は誤案内防止のため Unknown を維持する。",
+      aliases: [],
+      logicalType: {
+        kind: "Enum",
+        allowedValues: ["Unknown", "Resolved", "NoCollection"],
+        valueLabels: { Unknown: "不明表示", Resolved: "収集品目確定表示", NoCollection: "収集なし表示" }
+      }
+    },
+    {
+      id: "TERM-LC-002",
+      canonicalName: "MunicipalitySelectionState",
+      displayName: "自治体選択状態",
+      conceptType: "LifecycleState",
+      description: "利用者の対象自治体の確定状態（FSM主役状態）。初期状態は Unconfirmed。AC-001（収集案内）と AC-002（自治体再検索）の共有状態。",
+      aliases: [],
+      logicalType: {
+        kind: "Enum",
+        allowedValues: ["Unconfirmed", "Tentative", "Confirmed"],
+        valueLabels: { Unconfirmed: "未確定", Tentative: "仮表示", Confirmed: "確定済み" }
+      }
+    },
+    {
+      id: "TERM-SV-001",
+      canonicalName: "ScheduleRuleState",
+      displayName: "収集スケジュール規則状態",
+      conceptType: "StateVariable",
+      description: "事前条件（ガード）として参照する収集カレンダー規則区分（通常・隔週/月2回、祝日振替、年末年始 12/29〜1/7、未定義）。",
+      aliases: [],
+      logicalType: {
+        kind: "Enum",
+        allowedValues: ["Regular", "HolidayShift", "YearEndNewYear", "Undefined"],
+        valueLabels: { Regular: "通常収集", HolidayShift: "祝日振替", YearEndNewYear: "年末年始（12/29〜1/7）", Undefined: "未定義" }
+      }
+    },
+    {
+      id: "TERM-EVT-001",
+      canonicalName: "AppOpened",
+      displayName: "アプリ起動",
+      conceptType: "Event",
+      description: "利用者がゴミ出し案内アプリを起動または前面表示したイベント（AC-001 / TS-001..003 When句由来）。",
+      aliases: [],
+      logicalType: { kind: "None", allowedValues: [] }
+    },
+    {
+      id: "TERM-EVT-002",
+      canonicalName: "MunicipalityRejected",
+      displayName: "自治体確認で「違う」選択",
+      conceptType: "Event",
+      description: "自治体確認画面で仮表示された自治体に対し、利用者が「違う」を選択したイベント（AC-002 / TS-004 由来）。",
+      aliases: [],
+      logicalType: { kind: "None", allowedValues: [] }
+    },
+    {
+      id: "TERM-EVT-003",
+      canonicalName: "MunicipalitySearched",
+      displayName: "自治体フリーワード検索実行",
+      conceptType: "Event",
+      description: "利用者がフリーワード検索欄から自治体名を入力・検索したイベント（AC-002 / TS-004 When句由来）。",
+      aliases: [],
+      logicalType: { kind: "None", allowedValues: [] }
+    }
+  ],
+  journeyInitialStates: {
+    "JRN-001": {
+      "TERM-LC-002": "Confirmed",
+      "TERM-SV-001": "Regular",
+      "TERM-LC-001": "Unknown"
+    },
+    "JRN-002": {
+      "TERM-LC-002": "Tentative"
+    }
+  }
+};
+
+// 往復E2Eテスト用：ReqPipeline側で既に AC-001 に CompositeReq/AtomicReq と Glossary が育っている状態のサンプル
+const SAMPLE_BASE_REQPIPELINE_JSON = {
+  schemaVersion: "2.2",
+  documentId: "DOC-GARBAGE-GUIDE-001",
+  documentVersion: "0.1.0",
+  title: "ゴミ出し案内アプリ",
+  description: "ReqPipeline 側で AC-001 の仕様化が進行中のベースドキュメント（往復E2E検証用）。",
+  language: "ja",
+  rationales: [
+    {
+      id: "RAT-001",
+      title: "ゴミ捨ての度に調べる必要がない状態にしたい",
+      description: "WDD RAT-001 由来。",
+      stakeholder: "住民（アプリ利用者）"
+    }
+  ],
+  glossary: JSON.parse(JSON.stringify(DEFAULT_GLOSSARY_DRAFT.newGlossaryTerms)),
+  behaviorCatalog: [
+    {
+      id: "BEH-001",
+      name: "DisplayUnknownFallback",
+      description: "判定不能時に不明表示を行う（ReqPipeline所有・温存確認用）"
+    }
+  ],
+  requirements: [
+    {
+      id: "REQ-001",
+      nodeKind: "Composite",
+      title: "翌日ゴミ収集案内機能（ReqPipeline所有・温存確認用）",
+      childIds: ["REQ-001-1"]
+    },
+    {
+      id: "REQ-001-1",
+      nodeKind: "Atomic",
+      parentId: "REQ-001",
+      earsPattern: "StateDriven",
+      title: "ルール未定義時は不明と表示する（ReqPipeline所有・温存確認用）"
+    }
+  ],
+  escapeRecords: [],
+  journeys: [
+    {
+      id: "JRN-001",
+      title: "前夜に翌日のゴミ種類を確認して準備する",
+      description: "前日20時までにアプリを開き翌日のゴミ種類を確認する。",
+      initialStates: {
+        "TERM-LC-002": "Confirmed",
+        "TERM-SV-001": "Regular",
+        "TERM-LC-001": "Unknown"
+      },
+      steps: [
+        { stepNumber: 1, eventId: "TERM-EVT-001", requirementId: "REQ-001-1", note: "ReqPipeline所有ステップ・温存確認用" }
+      ]
+    },
+    {
+      id: "JRN-002",
+      title: "自治体確認で「違う」を選び検索から再確定する",
+      description: "確認画面で「違う」を選択し検索から再確定する。",
+      initialStates: {
+        "TERM-LC-002": "Tentative"
+      },
+      steps: []
+    }
+  ],
+  achievementCriteria: [
+    {
+      id: "AC-001",
+      rationaleId: "RAT-001",
+      title: "前日20時までの翌日ゴミ種類表示と判定不能時の「不明」表示",
+      description: "初回インポート時の説明。",
+      linkedCompositeIds: ["REQ-001"],
+      linkedJourneyIds: ["JRN-001"],
+      viewpointTags: ["Boundary", "Exception"],
+      manualVerificationNote: "ReqPipeline側で追記した手動検証メモ（温存確認用）"
+    },
+    {
+      id: "AC-002",
+      rationaleId: "RAT-001",
+      title: "自治体確認「違う」選択後のフリーワード検索による再確定・別自治体検索",
+      description: "初回インポート時の説明。",
+      linkedCompositeIds: [],
+      linkedJourneyIds: ["JRN-002"],
+      viewpointTags: ["Flow", "Boundary"]
+    }
+  ]
+};
+
+const PRESETS = {
+  garbage: {
+    docMeta: { documentId: "DOC-GARBAGE-GUIDE-001", documentVersion: "0.1.0", schemaVersion: "2.2", title: "ゴミ出し案内アプリ" },
+    rag: [
+      "City_ops.md: 自治体ごとに収集曜日が異なる。祝日振替・年末年始（12/29〜1/7）は特別スケジュールで動く。",
+      "Sodai_rule.md: 隔週回収・月2回回収の資源ゴミが存在する。誤案内による収集拒否は近隣トラブルになる。"
+    ],
+    messages: [
+      { sender: "po", text: "ゴミ捨ての度に調べる必要がない状態にしたいんだよね。前日20時までに翌日のゴミの種類が分かるようにしたい。" },
+      { sender: "ai", text: "【キケロ (Dev)】\n前夜20時までに翌日のゴミ種類が分かる体験（JRN-001）と、自治体を間違えた際にフリーワード検索で再確定できる体験（JRN-002）に筋道を整えました。まずはこの2本柱で合意できそうです。\n\n【カトー (QA)】\n甘い前提は許しません。祝日振替の連鎖ズレ、年末年始（12/29〜1/7）の特別規則、そしてルール未定義時に推定せず「不明」と表示する防波堤まで TV・TS に刻んでおきました。\n\n【POへ】\nこの6レーンで納得いただけましたか？ まだ詰めたい例外があれば広場で議論を続け、良ければ右上の Export Bridge から ReqPipeline v2.3.1 へ引き渡しましょう。" }
+    ],
+    nodes: [
+      { id: "RAT-001", kind: "wish", title: "ゴミ捨ての度に調べる必要がない状態にしたい", description: "日々のゴミ出し前に自治体ルールを調べ直す手間をなくし、前夜のうちに迷わず翌日のゴミ種類を把握・準備できる状態を実現する。", stakeholder: "住民（アプリ利用者）", status: "accepted" },
+      { id: "JRN-001", kind: "journey_step", title: "前夜に翌日のゴミ種類を確認して準備する", description: "前日20時までにアプリを開き、翌日のゴミ種類を確認してゴミ出しの準備を行う。", status: "accepted" },
+      { id: "JRN-002", kind: "journey_step", title: "自治体確認で「違う」を選び検索から再確定する", description: "確認画面で仮表示された自治体に対して「違う」を選択し、フリーワード検索から再確定または別自治体を検索する。", status: "accepted" },
+      { id: "US-001", kind: "user_story", title: "前日20時までに翌日のゴミ種別をアプリで確認する", description: "隔週・月2回回収や年末年始も含めて迷わず準備したい。", status: "accepted" },
+      { id: "US-002", kind: "user_story", title: "仮表示された自治体が違う場合にフリーワード検索で再確定する", description: "誤った自治体のカレンダーを見続けないようにしたい。", status: "accepted" },
+      { id: "AC-001", kind: "achievement_criterion", title: "前日20時までの翌日ゴミ種類表示と判定不能時の「不明」表示", description: "前日20時までに翌日のゴミ種類が正確に表示され、判定不能時は「不明」と表示される。", status: "accepted" },
+      { id: "AC-002", kind: "achievement_criterion", title: "自治体確認「違う」選択後のフリーワード検索による再確定・別自治体検索", description: "確認画面で「違う」選択後のフリーワード検索で、仮表示自治体名（プレースホルダー）から同一自治体を再確定、または該当なし時に別自治体を検索できる。", status: "accepted" },
+      { id: "TV-001", kind: "test_viewpoint", title: "祝日振替による収集日ズレの判定精度", description: "", viewpointTags: ["Boundary", "Exception"], status: "accepted" },
+      { id: "TV-002", kind: "test_viewpoint", title: "年末年始（12/29〜1/7）特別収集ルールと未定義時のフォールバック", description: "", viewpointTags: ["Boundary", "Exception"], status: "accepted" },
+      { id: "TV-003", kind: "test_viewpoint", title: "自治体確認「違う」選択後の再検索フロー", description: "", viewpointTags: ["Flow", "Boundary"], status: "accepted" },
+      { id: "TS-001", kind: "test_spec", title: "祝日振替で収集日が2日以上ズレた場合のゴミ種別表示", description: "", viewpointTags: ["Boundary"], bdd: { given: "祝日振替の連鎖で収集日が通常より2日以上後ろにずれている", when: "前日20時にアプリを開く", then: "最終的な収集日に応じた正しいゴミ種別が表示される" }, status: "accepted" },
+      { id: "TS-002", kind: "test_spec", title: "12/29〜1/7の年末年始特別収集ルール適用時の表示", description: "", viewpointTags: ["Boundary"], bdd: { given: "対象日が12/29〜1/7の年末年始特別収集期間に該当する", when: "前日20時にアプリを開く", then: "自治体の特別収集ルールに基づく正しいゴミ種別が表示される" }, status: "accepted" },
+      { id: "TS-003", kind: "test_spec", title: "特別収集ルール未定義時の「不明」表示による誤案内防止", description: "", viewpointTags: ["Exception"], bdd: { given: "対象日の収集ルールが自治体データに未定義または判定不能である", when: "前日20時にアプリを開く", then: "誤った種別を推定せず「不明」と表示される" }, status: "accepted" },
+      { id: "TS-004", kind: "test_spec", title: "「違う」選択後にプレースホルダーから再確定・別自治体検索できる", description: "", viewpointTags: ["Flow"], bdd: { given: "自治体確認画面で仮表示された自治体に対し「違う」を選択した", when: "フリーワード検索欄から自治体名を検索する", then: "同一自治体を再確定でき、該当なしの場合は別自治体を検索できる" }, status: "accepted" }
+    ],
+    edges: [
+      { id: "E-1", source: "RAT-001", target: "JRN-001", relation: "motivates", status: "accepted" },
+      { id: "E-2", source: "RAT-001", target: "JRN-002", relation: "motivates", status: "accepted" },
+      { id: "E-3", source: "JRN-001", target: "US-001", relation: "focuses_on", status: "accepted" },
+      { id: "E-4", source: "JRN-002", target: "US-002", relation: "focuses_on", status: "accepted" },
+      { id: "E-5", source: "US-001", target: "AC-001", relation: "derives_ac", status: "accepted" },
+      { id: "E-6", source: "US-002", target: "AC-002", relation: "derives_ac", status: "accepted" },
+      { id: "E-7", source: "AC-001", target: "TV-001", relation: "verifies", status: "accepted" },
+      { id: "E-8", source: "AC-001", target: "TV-002", relation: "verifies", status: "accepted" },
+      { id: "E-9", source: "AC-002", target: "TV-003", relation: "verifies", status: "accepted" },
+      { id: "E-10", source: "TV-001", target: "TS-001", relation: "refines_test", status: "accepted" },
+      { id: "E-11", source: "TV-002", target: "TS-002", relation: "refines_test", status: "accepted" },
+      { id: "E-12", source: "TV-002", target: "TS-003", relation: "refines_test", status: "accepted" },
+      { id: "E-13", source: "TV-003", target: "TS-004", relation: "refines_test", status: "accepted" }
+    ],
+    glossaryDraft: DEFAULT_GLOSSARY_DRAFT
+  },
+  cafe: {
+    docMeta: { documentId: "DOC-CAFE-ORDER-001", documentVersion: "0.1.0", schemaVersion: "2.2", title: "カフェのモバイルオーダー" },
+    rag: [
+      "POS_spec.md: 店舗のコーヒーマシンは1時間あたり最大60杯が処理上限。混雑時はモバイルオーダーを一時停止できる。",
+      "Store_ops.md: 店頭受取棚は常温管理。完成から30分経過したドリンクは品質劣化のため廃棄ルール。"
+    ],
+    messages: [{ sender: "system", text: "🏛️ Logus（対話の広場）に「カフェのモバイルオーダー」を開きました。議長（PO）として最初の要望をキケロとカトーへ投げかけてみましょう。" }],
+    nodes: [],
+    edges: [],
+    glossaryDraft: { newGlossaryTerms: [], journeyInitialStates: {} }
+  },
+  empty: {
+    docMeta: { documentId: "DOC-NEW-PROJECT-001", documentVersion: "0.1.0", schemaVersion: "2.2", title: "新規プロジェクト" },
+    rag: [],
+    messages: [{ sender: "system", text: "🏛️ Logus（対話の広場）を新規に開きました。法典（RAG）に前提を入れ、議長（PO）から要望を話しかけてみてください。" }],
+    nodes: [],
+    edges: [],
+    glossaryDraft: { newGlossaryTerms: [], journeyInitialStates: {} }
+  }
+};
+
+function loadPreset(key) {
+  const p = PRESETS[key];
+  if (!p) return;
+  document.getElementById("ragInput").value = p.rag.join("\n");
+  state.nodes = JSON.parse(JSON.stringify(p.nodes));
+  state.edges = JSON.parse(JSON.stringify(p.edges));
+  state.messages = JSON.parse(JSON.stringify(p.messages));
+  state.docMeta = JSON.parse(JSON.stringify(p.docMeta));
+  state.selectedNodeId = null;
+  baseReqPipelineDoc = null;
+  document.getElementById("glossaryDraftInput").value = JSON.stringify(p.glossaryDraft, null, 2);
+  saveLocal();
+  renderAll();
+}
+
+// ==========================================
+// 4. LocalStorage Persistence
+// ==========================================
+function saveLocal() {
+  try {
+    localStorage.setItem("trilogus_studio_v1_4", JSON.stringify({
+      url: document.getElementById("ollamaUrl").value,
+      model: document.getElementById("ollamaModel").value,
+      noThink: document.getElementById("noThinkChk").checked,
+      rag: document.getElementById("ragInput").value,
+      glossaryDraft: document.getElementById("glossaryDraftInput").value,
+      state
+    }));
+  } catch (e) {}
+}
+
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem("trilogus_studio_v1_4");
+    if (!raw) { loadPreset("garbage"); return; }
+    const saved = JSON.parse(raw);
+    if (saved.url) document.getElementById("ollamaUrl").value = saved.url;
+    if (saved.model) document.getElementById("ollamaModel").value = saved.model;
+    if (typeof saved.noThink === "boolean") document.getElementById("noThinkChk").checked = saved.noThink;
+    if (typeof saved.rag === "string") document.getElementById("ragInput").value = saved.rag;
+    if (typeof saved.glossaryDraft === "string") document.getElementById("glossaryDraftInput").value = saved.glossaryDraft;
+    if (saved.state && Array.isArray(saved.state.nodes)) {
+      state = saved.state;
+      if (!state.docMeta) state.docMeta = PRESETS.garbage.docMeta;
+      renderAll();
+      return;
+    }
+  } catch (e) {}
+  loadPreset("garbage");
+}
+
+// ==========================================
+// 5. Ollama API Client
+// ==========================================
+async function testConnection() {
+  const baseUrl = document.getElementById("ollamaUrl").value.replace(/\/+$/, "");
+  const modelName = document.getElementById("ollamaModel").value.trim();
+  const dot = document.getElementById("connDot");
+  const banner = document.getElementById("corsBanner");
+
+  try {
+    const res = await fetch(`${baseUrl}/api/tags`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const models = (data.models || []).map(m => m.name);
+    const found = models.some(m => m === modelName || m.startsWith(modelName + ":"));
+    dot.className = "status-dot ok";
+    banner.style.display = "none";
+    if (found) {
+      appendMessage("system", `✅ Ollama 接続成功！モデル「${modelName}」を検出しました。`);
+    } else {
+      appendMessage("system", `⚠️ Ollama には接続できましたが、モデル「${modelName}」が見つかりません（利用可能: ${models.join(", ") || "なし"}）。\n※ ollama create trilogus -f Modelfile.trilogus.txt で作成できます。`);
+    }
+  } catch (err) {
+    dot.className = "status-dot err";
+    banner.style.display = "flex";
+    appendMessage("system", `❌ Ollama 接続エラー: ${err.message}`);
+  }
+}
+
+function buildContextPrompt(tagPrefix, extraInstruction = "") {
+  const ragLines = document.getElementById("ragInput").value.split("\n").map(s => s.trim()).filter(Boolean);
+  const ragBlock = ragLines.length ? ragLines.map(s => `- ${s}`).join("\n") : "(なし)";
+
+  const acceptedNodes = state.nodes.filter(n => n.status === "accepted");
+  const canvasBlock = acceptedNodes.length
+    ? acceptedNodes.map(n => `- ${n.id} [${n.kind}]: ${n.title}${n.description ? ` (${n.description})` : ""}`).join("\n")
+    : "(まだ確定ノードはありません)";
+
+  const recentChats = state.messages
+    .filter(m => m.sender === "po" || m.sender === "ai")
+    .slice(-6)
+    .map(m => `${m.sender === "po" ? "PO" : "Logus(キケロ&カトー)"}: ${m.text}`)
+    .join("\n\n");
+
+  return [
+    tagPrefix,
+    "[RAG_SNIPPETS]",
+    ragBlock,
+    "",
+    "[CANVAS_SUMMARY (ACCEPTED ONLY)]",
+    canvasBlock,
+    "",
+    "[RECENT_CHAT]",
+    recentChats || "(なし)",
+    extraInstruction ? `\n[INSTRUCTION]\n${extraInstruction}` : ""
+  ].join("\n");
+}
+
+function setBusy(busy) {
+  ["btnBoth", "btnDev", "btnQa", "btnJson"].forEach(id => {
+    document.getElementById(id).disabled = busy;
+  });
+  document.getElementById("btnAbort").style.display = busy ? "inline-flex" : "none";
+}
+
+function abortRequest() {
+  if (abortController) { abortController.abort(); abortController = null; }
+}
+
+async function sendChat(mode) {
+  const inputEl = document.getElementById("chatInput");
+  const userText = inputEl.value.trim();
+  if (!userText && mode === "both") return;
+  if (userText) {
+    appendMessage("po", userText);
+    inputEl.value = "";
+  }
+  const tagMap = { both: "[両方]", dev: "[キケロ]", qa: "[カトー]" };
+  const labelMap = {
+    both: "🏛️ キケロとカトーが広場で議論中...",
+    dev: "📜 キケロ（Dev）が整理中...",
+    qa: "⚖️ カトー（QA）が精査中..."
+  };
+  await callOllamaChat({
+    userPrompt: buildContextPrompt(tagMap[mode] || "[両方]"),
+    asJson: false,
+    thinkingLabel: labelMap[mode] || labelMap.both,
+    onSuccess: (replyText) => appendMessage("ai", replyText)
+  });
+}
+
+async function extractToMap() {
+  const inputEl = document.getElementById("chatInput");
+  const extra = inputEl.value.trim();
+  if (extra) {
+    appendMessage("po", extra);
+    inputEl.value = "";
+  }
+  const instruction =
+    "直近の会話と合意内容から、新規に追加する差分（2〜5ノード＋エッジ）だけを6レーン（wish/journey_step/user_story/achievement_criterion/test_viewpoint/test_spec）の純粋なJSONで出力してください。" +
+    "system_requirement は出力禁止です。既存の確定ノードID（RAT-001, JRN-001, AC-001 等）を source に指定し、新規ノードには必ず tempId を振ってください。";
+
+  await callOllamaChat({
+    userPrompt: buildContextPrompt("[JSON]", instruction),
+    asJson: true,
+    onSuccess: (rawJsonText) => applyJsonPatch(rawJsonText)
+  });
+}
+
+async function rawOllamaRequest({ userPrompt, asJson, signal }) {
+  const baseUrl = document.getElementById("ollamaUrl").value.replace(/\/+$/, "");
+  const model = document.getElementById("ollamaModel").value.trim();
+  const noThink = document.getElementById("noThinkChk").checked;
+
+  const payload = {
+    model,
+    stream: false,
+    think: !noThink,
+    messages: [{ role: "user", content: userPrompt }]
+  };
+  if (asJson) payload.format = "json";
+
+  const res = await fetch(`${baseUrl}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal
+  });
+  if (!res.ok) {
+    const errTxt = await res.text();
+    throw new Error(`HTTP ${res.status}: ${errTxt.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  return (data.message && data.message.content ? data.message.content : "").trim();
+}
+
+async function callOllamaChat({ userPrompt, asJson, thinkingLabel, onSuccess }) {
+  abortController = new AbortController();
+  setBusy(true);
+  const startTs = performance.now();
+  const baseLabel = thinkingLabel || (asJson ? "🏛️ 合意内容を6レーンへ刻印中..." : "🏛️ キケロとカトーが広場で議論中...");
+  const statusEl = appendMessage("system", `${baseLabel} 0.0s`, true);
+  timerInterval = setInterval(() => {
+    const sec = ((performance.now() - startTs) / 1000).toFixed(1);
+    statusEl.textContent = `${baseLabel} ${sec}s`;
+  }, 100);
+
+  try {
+    const content = await rawOllamaRequest({ userPrompt, asJson, signal: abortController.signal });
+    document.getElementById("connDot").className = "status-dot ok";
+    document.getElementById("corsBanner").style.display = "none";
+    removeTempStatus(statusEl);
+    onSuccess(content);
+  } catch (err) {
+    removeTempStatus(statusEl);
+    if (err.name === "AbortError") {
+      appendMessage("system", "⏹ 生成を中断しました。");
+    } else {
+      document.getElementById("connDot").className = "status-dot err";
+      document.getElementById("corsBanner").style.display = "flex";
+      appendMessage("system", `❌ エラー: ${err.message}`);
+    }
+  } finally {
+    clearInterval(timerInterval);
+    abortController = null;
+    setBusy(false);
+    saveLocal();
+  }
+}
+
+// ==========================================
+// 6. 6-Lane Patch Application & Approval
+// ==========================================
+function stripCodeFences(raw) {
+  const s = raw.trim();
+  if (s.startsWith("```")) {
+    const lines = s.split("\n");
+    if (lines.length >= 2 && lines[lines.length - 1].trim() === "```") {
+      return lines.slice(1, -1).join("\n").trim();
+    }
+  }
+  return s;
+}
+
+function applyJsonPatch(rawText) {
+  let patch;
+  try {
+    patch = JSON.parse(stripCodeFences(rawText));
+  } catch (e) {
+    appendMessage("system", `❌ JSONパース失敗: ${e.message}\n生出力:\n${rawText.slice(0, 300)}`);
+    return;
+  }
+
+  const addNodes = Array.isArray(patch.addNodes) ? patch.addNodes : [];
+  const addEdges = Array.isArray(patch.addEdges) ? patch.addEdges : [];
+
+  const existingIds = new Set(state.nodes.map(n => n.id));
+  const idRemap = {};
+  let addedNodeCount = 0;
+  let droppedReqCount = 0;
+
+  for (const rawNode of addNodes) {
+    if (rawNode.kind === "system_requirement") {
+      droppedReqCount++;
+      continue;
+    }
+    const kind = rawNode.kind;
+    if (!KIND_TO_META[kind]) continue;
+    let tid = rawNode.tempId || rawNode.id || `T-${KIND_TO_META[kind].prefix}-${Date.now()}-${addedNodeCount}`;
+    if (existingIds.has(tid)) {
+      const alt = `${tid}-${Math.floor(Math.random() * 900 + 100)}`;
+      idRemap[tid] = alt;
+      tid = alt;
+    }
+    existingIds.add(tid);
+
+    state.nodes.push({
+      id: tid,
+      kind,
+      title: rawNode.title || "(無題)",
+      description: rawNode.description || "",
+      stakeholder: rawNode.stakeholder || undefined,
+      status: "proposed",
+      viewpointTags: Array.isArray(rawNode.viewpointTags) ? rawNode.viewpointTags : undefined,
+      bdd: rawNode.bdd && typeof rawNode.bdd === "object" ? rawNode.bdd : undefined
+    });
+    addedNodeCount++;
+  }
+
+  let addedEdgeCount = 0;
+  const validNodeIds = new Set(state.nodes.map(n => n.id));
+  for (const rawEdge of addEdges) {
+    const src = idRemap[rawEdge.source] || rawEdge.source;
+    const tgt = idRemap[rawEdge.target] || rawEdge.target;
+    if (!src || !tgt || !validNodeIds.has(src) || !validNodeIds.has(tgt)) continue;
+    state.edges.push({
+      id: `E-${Date.now()}-${addedEdgeCount}`,
+      source: src,
+      target: tgt,
+      relation: rawEdge.relation || "related",
+      status: "proposed"
+    });
+    addedEdgeCount++;
+  }
+
+  let msg = `✨ 点線提案を追加しました（ノード +${addedNodeCount}件, エッジ +${addedEdgeCount}件）`;
+  if (droppedReqCount > 0) {
+    msg += `\nℹ️ Trilogus は AC 止め境界のため、system_requirement (${droppedReqCount}件) は破棄しました（ReqPipeline 側の責務）。`;
+  }
+  appendMessage("system", msg);
+  renderAll();
+}
+
+function allocateNextAcceptedId(kind) {
+  const prefix = KIND_TO_META[kind].prefix;
+  let maxNum = 0;
+  const re = new RegExp(`^${prefix}-(\\d+)$`);
+  for (const n of state.nodes) {
+    if (n.status === "accepted") {
+      const m = n.id.match(re);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+  }
+  return `${prefix}-${String(maxNum + 1).padStart(3, "0")}`;
+}
+
+function acceptNode(tempId) {
+  const node = state.nodes.find(n => n.id === tempId);
+  if (!node || node.status === "accepted") return;
+
+  const newId = allocateNextAcceptedId(node.kind);
+  node.id = newId;
+  node.status = "accepted";
+
+  const acceptedSet = new Set(state.nodes.filter(n => n.status === "accepted").map(n => n.id));
+  for (const edge of state.edges) {
+    if (edge.source === tempId) edge.source = newId;
+    if (edge.target === tempId) edge.target = newId;
+    if (acceptedSet.has(edge.source) && acceptedSet.has(edge.target)) {
+      edge.status = "accepted";
+    }
+  }
+  if (state.selectedNodeId === tempId) state.selectedNodeId = newId;
+  saveLocal();
+  renderAll();
+}
+
+function rejectNode(tempId) {
+  state.nodes = state.nodes.filter(n => n.id !== tempId);
+  state.edges = state.edges.filter(e => e.source !== tempId && e.target !== tempId);
+  if (state.selectedNodeId === tempId) state.selectedNodeId = null;
+  saveLocal();
+  renderAll();
+}
+
+function acceptAllProposed() {
+  const proposedIds = state.nodes.filter(n => n.status === "proposed").map(n => n.id);
+  for (const pid of proposedIds) acceptNode(pid);
+  appendMessage("system", `✅ 提案ノード ${proposedIds.length}件 を承認し、確定IDを採番しました。`);
+}
+
+function rejectAllProposed() {
+  const proposedIds = new Set(state.nodes.filter(n => n.status === "proposed").map(n => n.id));
+  state.nodes = state.nodes.filter(n => !proposedIds.has(n.id));
+  state.edges = state.edges.filter(e => !proposedIds.has(e.source) && !proposedIds.has(e.target));
+  if (proposedIds.has(state.selectedNodeId)) state.selectedNodeId = null;
+  saveLocal();
+  renderAll();
+}
+
+function deleteNode(nodeId) {
+  if (!confirm(`ノード ${nodeId} を削除しますか？`)) return;
+  rejectNode(nodeId);
+}
+
+// ==========================================
+// 7. Trilogus Internal 6-Lane Linter
+// ==========================================
+function runCanvasLinter() {
+  const errors = [];
+  const nodeMap = Object.fromEntries(state.nodes.map(n => [n.id, n]));
+
+  for (const n of state.nodes) {
+    if (n.kind === "test_spec") {
+      if (!n.bdd || !n.bdd.given || !n.bdd.when || !n.bdd.then) {
+        errors.push(`[${n.id}] test_spec に Given / When / Then が不足しています。`);
+      }
+    }
+  }
+  for (const e of state.edges) {
+    const src = nodeMap[e.source];
+    const tgt = nodeMap[e.target];
+    if (!src || !tgt) {
+      errors.push(`エッジ (${e.source} -> ${e.target}) の参照先が存在しません。`);
+      continue;
+    }
+    const expectedRel = ALLOWED_TRANSITIONS[`${src.kind}->${tgt.kind}`];
+    if (!expectedRel) {
+      errors.push(`禁止された6レーン遷移: ${src.id}(${src.kind}) -> ${tgt.id}(${tgt.kind})`);
+    } else if (e.relation !== expectedRel) {
+      errors.push(`リレーション不一致: ${src.id} -> ${tgt.id} は '${expectedRel}' であるべきです（現在: '${e.relation}'）`);
+    }
+  }
+
+  state.lintErrors = errors;
+  const badge = document.getElementById("lintBadge");
+  if (errors.length === 0) {
+    badge.className = "lint-badge clean";
+    badge.textContent = "✓ 6レーン整合性 OK";
+  } else {
+    badge.className = "lint-badge warn";
+    badge.textContent = `⚠️ 整合性警告 (${errors.length}件)`;
+  }
+}
+
+function showLintDetails() {
+  if (state.lintErrors.length === 0) {
+    alert("Trilogus 6レーンのトレーサビリティおよびBDD必須項目に問題はありません。");
+  } else {
+    alert("検出された整合性エラー:\n\n" + state.lintErrors.map(e => "• " + e).join("\n"));
+  }
+}
+
+// ==========================================
+// 8. Export Bridge: TS Distillation + Ownership Merge + ReqPipeline v2.3.1 Linter
+// ==========================================
+
+/** ID群をコンパクト表記にまとめる（例: ["TS-001","TS-002","TS-003"] -> "TS-001..003"） */
+function formatIdRange(ids) {
+  if (!ids || ids.length === 0) return "";
+  const sorted = [...new Set(ids)].sort();
+  if (sorted.length <= 2) return sorted.join(", ");
+  const parsed = sorted.map(id => {
+    const m = id.match(/^([A-Z]+)-(\d+)$/);
+    return m ? { raw: id, prefix: m[1], num: parseInt(m[2], 10), pad: m[2].length } : null;
+  });
+  if (parsed.every(Boolean)) {
+    const samePrefix = parsed.every(p => p.prefix === parsed[0].prefix);
+    const contiguous = parsed.every((p, i) => i === 0 || p.num === parsed[i - 1].num + 1);
+    if (samePrefix && contiguous) {
+      const lastNum = String(parsed[parsed.length - 1].num).padStart(parsed[0].pad, "0");
+      return `${parsed[0].raw}..${lastNum}`;
+    }
+  }
+  return sorted.join(", ");
+}
+
+/** 既存の Trilogus 根拠スタンプがあれば剥がして冪等にする */
+function stripExistingEvidenceBlock(desc) {
+  if (!desc) return "";
+  return desc.replace(/\n*-\s*境界・例外根拠:[\s\S]*$/m, "").replace(/\n*\[Trilogus:[^\]]+\]\s*$/m, "").trim();
+}
+
+/**
+ * Trilogus の承認済み6レーン + Glossaryドラフト + オプショナルなベース ReqPipeline JSON から
+ * ReqPipeline v2.3.1 互換ドキュメントを組み立てる（純粋関数としてテスト可能）
+ */
+function buildReqPipelineDocument({
+  nodes,
+  edges,
+  docMeta,
+  glossaryDraft,
+  baseDoc,
+  stampTsEvidence = true
+}) {
+  const acceptedNodes = nodes.filter(n => n.status === "accepted");
+  const acceptedEdges = edges.filter(e => e.status === "accepted");
+  const nodeMap = Object.fromEntries(acceptedNodes.map(n => [n.id, n]));
+
+  // 上流・下流探索ヘルパー
+  const upstreamByKind = (startId, targetKind) => {
+    const visited = new Set([startId]);
+    const queue = [startId];
+    const found = [];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      for (const e of acceptedEdges) {
+        if (e.target === cur && !visited.has(e.source)) {
+          visited.add(e.source);
+          const n = nodeMap[e.source];
+          if (n) {
+            if (n.kind === targetKind) found.push(n);
+            queue.push(e.source);
+          }
+        }
+      }
+    }
+    return found;
+  };
+
+  const downstreamByKind = (startId, targetKind) => {
+    const visited = new Set([startId]);
+    const queue = [startId];
+    const found = [];
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      for (const e of acceptedEdges) {
+        if (e.source === cur && !visited.has(e.target)) {
+          visited.add(e.target);
+          const n = nodeMap[e.target];
+          if (n) {
+            if (n.kind === targetKind) found.push(n);
+            queue.push(e.target);
+          }
+        }
+      }
+    }
+    return found;
+  };
+
+  // --- 1) Rationales (Trilogus 所有) ---
+  const triRats = acceptedNodes.filter(n => n.kind === "wish").map(w => ({
+    id: w.id,
+    title: w.title,
+    description: w.description || `Trilogus ${w.id} 由来。`,
+    ...(w.stakeholder ? { stakeholder: w.stakeholder } : {})
+  }));
+  const defaultRatId = triRats.length > 0 ? triRats[0].id : (baseDoc && baseDoc.rationales && baseDoc.rationales[0] ? baseDoc.rationales[0].id : "");
+
+  // --- 2) Glossary (ReqPipeline 優先: 既存完全温存 + 新規のみ追加) ---
+  const baseGlossary = (baseDoc && Array.isArray(baseDoc.glossary)) ? JSON.parse(JSON.stringify(baseDoc.glossary)) : [];
+  const mergedGlossary = [...baseGlossary];
+  const existingTermIds = new Set(mergedGlossary.map(g => g.id));
+  const existingCanonicalNames = new Set(mergedGlossary.map(g => g.canonicalName));
+  const addedGlossaryIds = [];
+  const skippedDupGlossary = [];
+
+  const draftTerms = (glossaryDraft && Array.isArray(glossaryDraft.newGlossaryTerms)) ? glossaryDraft.newGlossaryTerms : [];
+  for (const term of draftTerms) {
+    if (!term || !term.id || !term.canonicalName) continue;
+    if (existingTermIds.has(term.id) || existingCanonicalNames.has(term.canonicalName)) {
+      skippedDupGlossary.push(`${term.id} (${term.canonicalName})`);
+      continue;
+    }
+    existingTermIds.add(term.id);
+    existingCanonicalNames.add(term.canonicalName);
+    mergedGlossary.push(term);
+    addedGlossaryIds.push(term.id);
+  }
+
+  // --- 3) Journeys (ハイブリッド: title/desc/initialStates追記はTrilogus、steps[]はReqPipeline完全温存) ---
+  const draftInitStates = (glossaryDraft && glossaryDraft.journeyInitialStates && typeof glossaryDraft.journeyInitialStates === "object")
+    ? glossaryDraft.journeyInitialStates : {};
+  const baseJourneysMap = new Map((baseDoc && Array.isArray(baseDoc.journeys) ? baseDoc.journeys : []).map(j => [j.id, j]));
+  const mergedJourneys = [];
+  const seenJourneyIds = new Set();
+  let preservedStepCount = 0;
+
+  for (const jNode of acceptedNodes.filter(n => n.kind === "journey_step")) {
+    seenJourneyIds.add(jNode.id);
+    const baseJ = baseJourneysMap.get(jNode.id);
+    const baseInit = (baseJ && baseJ.initialStates) ? { ...baseJ.initialStates } : {};
+    const draftInit = draftInitStates[jNode.id] || {};
+    // 既存キーは ReqPipeline 側を尊重し、未設定キーを Trilogus ドラフトで補完
+    const mergedInit = { ...draftInit, ...baseInit };
+    const preservedSteps = (baseJ && Array.isArray(baseJ.steps)) ? JSON.parse(JSON.stringify(baseJ.steps)) : [];
+    preservedStepCount += preservedSteps.length;
+
+    mergedJourneys.push({
+      id: jNode.id,
+      title: jNode.title,
+      ...(jNode.description ? { description: jNode.description } : (baseJ && baseJ.description ? { description: baseJ.description } : {})),
+      initialStates: mergedInit,
+      steps: preservedSteps
+    });
+  }
+  // ベース側にのみ存在する Journey は物理削除せず安全温存
+  const orphanBaseJourneys = [];
+  for (const [jid, baseJ] of baseJourneysMap.entries()) {
+    if (!seenJourneyIds.has(jid)) {
+      orphanBaseJourneys.push(jid);
+      mergedJourneys.push(JSON.parse(JSON.stringify(baseJ)));
+    }
+  }
+
+  // --- 4) Achievement Criteria (ハイブリッド + TS根拠蒸留・刻印) ---
+  const baseAcMap = new Map((baseDoc && Array.isArray(baseDoc.achievementCriteria) ? baseDoc.achievementCriteria : []).map(a => [a.id, a]));
+  const mergedAcs = [];
+  const seenAcIds = new Set();
+  let preservedCompositeLinkCount = 0;
+  const updatedAcIds = [];
+  const addedAcIds = [];
+
+  for (const acNode of acceptedNodes.filter(n => n.kind === "achievement_criterion")) {
+    seenAcIds.add(acNode.id);
+    const baseAc = baseAcMap.get(acNode.id);
+
+    // 上流の RAT / JRN を解決
+    const upRats = upstreamByKind(acNode.id, "wish");
+    const upJrns = upstreamByKind(acNode.id, "journey_step");
+    const rationaleId = upRats.length > 0 ? upRats[0].id : (baseAc && baseAc.rationaleId ? baseAc.rationaleId : defaultRatId);
+    const linkedJourneyIds = upJrns.length > 0
+      ? [...new Set(upJrns.map(j => j.id))]
+      : (baseAc && Array.isArray(baseAc.linkedJourneyIds) ? [...baseAc.linkedJourneyIds] : []);
+
+    // 下流の TV / TS からタグと根拠メモを蒸留
+    const downTvs = downstreamByKind(acNode.id, "test_viewpoint");
+    const downTs = downstreamByKind(acNode.id, "test_spec");
+
+    const tagSet = new Set();
+    for (const t of (acNode.viewpointTags || [])) tagSet.add(t);
+    for (const tv of downTvs) (tv.viewpointTags || []).forEach(t => tagSet.add(t));
+    for (const ts of downTs) (ts.viewpointTags || []).forEach(t => tagSet.add(t));
+
+    let distilledDesc = stripExistingEvidenceBlock(acNode.description || acNode.title);
+    if (stampTsEvidence && (downTvs.length > 0 || downTs.length > 0)) {
+      const evidenceItems = downTs.map(ts => ts.title).slice(0, 6);
+      const refParts = [];
+      if (downTvs.length > 0) refParts.push(formatIdRange(downTvs.map(x => x.id)));
+      if (downTs.length > 0) refParts.push(formatIdRange(downTs.map(x => x.id)));
+      if (evidenceItems.length > 0) {
+        distilledDesc += `\n- 境界・例外根拠: ${evidenceItems.join(" / ")}`;
+      }
+      distilledDesc += `\n[Trilogus: ${refParts.join(", ")}]`;
+    }
+
+    // ReqPipeline 所有フィールドの完全温存
+    const linkedCompositeIds = (baseAc && Array.isArray(baseAc.linkedCompositeIds))
+      ? [...baseAc.linkedCompositeIds] : [];
+    preservedCompositeLinkCount += linkedCompositeIds.length;
+
+    const acObj = {
+      id: acNode.id,
+      rationaleId,
+      title: acNode.title,
+      description: distilledDesc,
+      linkedCompositeIds,
+      linkedJourneyIds,
+      viewpointTags: Array.from(tagSet)
+    };
+    if (baseAc && baseAc.manualVerificationNote) {
+      acObj.manualVerificationNote = baseAc.manualVerificationNote;
+    }
+
+    if (baseAc) updatedAcIds.push(acNode.id);
+    else addedAcIds.push(acNode.id);
+
+    mergedAcs.push(acObj);
+  }
+
+  // ベース側にのみ存在する AC は物理削除せず安全温存
+  const orphanBaseAcs = [];
+  for (const [aid, baseAc] of baseAcMap.entries()) {
+    if (!seenAcIds.has(aid)) {
+      orphanBaseAcs.push(aid);
+      mergedAcs.push(JSON.parse(JSON.stringify(baseAc)));
+    }
+  }
+
+  // --- 5) Rationales のベース安全温存 ---
+  const baseRatMap = new Map((baseDoc && Array.isArray(baseDoc.rationales) ? baseDoc.rationales : []).map(r => [r.id, r]));
+  const seenRatIds = new Set(triRats.map(r => r.id));
+  const mergedRats = [...triRats];
+  for (const [rid, baseR] of baseRatMap.entries()) {
+    if (!seenRatIds.has(rid)) mergedRats.push(JSON.parse(JSON.stringify(baseR)));
+  }
+
+  // --- 6) Document Assemble (ReqPipeline 所有配列は完全温存) ---
+  const cleanDocVersion = String(docMeta.documentVersion || "0.1.0").replace(/^v/i, "");
+  const doc = {
+    schemaVersion: docMeta.schemaVersion || "2.2",
+    documentId: docMeta.documentId || "DOC-TRILOGUS-001",
+    documentVersion: cleanDocVersion,
+    title: docMeta.title || "Trilogus Export",
+    description: (baseDoc && baseDoc.description)
+      ? baseDoc.description
+      : "Trilogus（WDD）から引き継いだ初期仕様スケルトン（AC止め＋TS根拠刻印＋Glossaryスケルトン）。",
+    language: "ja",
+    rationales: mergedRats,
+    glossary: mergedGlossary,
+    behaviorCatalog: (baseDoc && Array.isArray(baseDoc.behaviorCatalog)) ? JSON.parse(JSON.stringify(baseDoc.behaviorCatalog)) : [],
+    requirements: (baseDoc && Array.isArray(baseDoc.requirements)) ? JSON.parse(JSON.stringify(baseDoc.requirements)) : [],
+    escapeRecords: (baseDoc && Array.isArray(baseDoc.escapeRecords)) ? JSON.parse(JSON.stringify(baseDoc.escapeRecords)) : [],
+    journeys: mergedJourneys,
+    achievementCriteria: mergedAcs
+  };
+
+  const mergeMeta = {
+    isMergeMode: Boolean(baseDoc),
+    addedAcIds,
+    updatedAcIds,
+    orphanBaseAcs,
+    orphanBaseJourneys,
+    addedGlossaryIds,
+    skippedDupGlossary,
+    preservedRequirementsCount: doc.requirements.length,
+    preservedBehaviorsCount: doc.behaviorCatalog.length,
+    preservedStepCount,
+    preservedCompositeLinkCount
+  };
+
+  return { doc, mergeMeta };
+}
+
+/**
+ * ReqPipeline v2.3.1 互換 プリフライト Linter & Lateral Impact 検出
+ */
+function lintReqPipelineDocument(doc) {
+  const errors = [];
+  const warnings = [];
+  const infos = [];
+
+  // Root checks
+  if (!["2.0", "2.1", "2.2", "2.3"].includes(doc.schemaVersion)) {
+    errors.push(`[SCHEMA] schemaVersion '${doc.schemaVersion}' は受理範囲外です（2.0〜2.3）。`);
+  }
+  if (doc.language !== "ja" && doc.language !== "en") {
+    errors.push(`[SCHEMA] language は "ja" または "en" を明示してください。`);
+  }
+  if (doc.documentVersion && /^v/i.test(doc.documentVersion)) {
+    warnings.push(`[META] documentVersion '${doc.documentVersion}' に先頭 'v' が付いています（UI Diff で二重 v になります）。`);
+  }
+
+  // Glossary checks (LINT-009, LINT-010, LINT-011)
+  const termById = new Map();
+  const seenCanonical = new Set();
+  const deprecatedList = [];
+  for (const g of (doc.glossary || [])) {
+    if (!g.id) errors.push(`[LINT-009] Glossary 項目に id がありません。`);
+    else if (termById.has(g.id)) errors.push(`[LINT-009] Glossary id '${g.id}' が重複しています。`);
+    else termById.set(g.id, g);
+
+    if (!g.canonicalName || !SYMBOL_RE.test(g.canonicalName)) {
+      errors.push(`[LINT-009] '${g.id}' の canonicalName '${g.canonicalName}' が ASCII 規約 (^[A-Za-z][A-Za-z0-9_]*$) 違反です。`);
+    } else if (seenCanonical.has(g.canonicalName)) {
+      errors.push(`[LINT-009] canonicalName '${g.canonicalName}' がドキュメント内で重複しています。`);
+    } else {
+      seenCanonical.add(g.canonicalName);
+    }
+
+    if (!VALID_CONCEPT_TYPES.has(g.conceptType)) {
+      errors.push(`[SCHEMA] '${g.id}' の conceptType '${g.conceptType}' が不正です。`);
+    }
+
+    const lt = g.logicalType || { kind: "None", allowedValues: [] };
+    if (lt.kind === "Enum") {
+      const vals = Array.isArray(lt.allowedValues) ? lt.allowedValues : [];
+      if (vals.length === 0) errors.push(`[LINT-009] Enum 語彙 '${g.id}' の allowedValues が空です。`);
+      const seenVals = new Set();
+      for (const v of vals) {
+        if (!SYMBOL_RE.test(v)) errors.push(`[LINT-009] '${g.id}' の allowedValue '${v}' が ASCII 規約違反です。`);
+        if (seenVals.has(v)) errors.push(`[LINT-009] '${g.id}' の allowedValue '${v}' が重複しています。`);
+        seenVals.add(v);
+      }
+      if (lt.valueLabels && typeof lt.valueLabels === "object") {
+        for (const k of Object.keys(lt.valueLabels)) {
+          if (!seenVals.has(k)) {
+            errors.push(`[LINT-010] '${g.id}' の valueLabels キー '${k}' が allowedValues に存在しません。`);
+          }
+        }
+      }
+    } else if (lt.kind === "Boolean" && lt.valueLabels) {
+      for (const k of Object.keys(lt.valueLabels)) {
+        if (k !== "true" && k !== "false") {
+          errors.push(`[LINT-010] Boolean 語彙 '${g.id}' の valueLabels キー '${k}' は "true"/"false" のみ許可されます。`);
+        }
+      }
+    }
+
+    for (const dep of (g.deprecatedLabels || [])) {
+      if (dep) deprecatedList.push({ termId: g.id, label: dep });
+    }
+  }
+
+  // LINT-011 deprecatedLabels check
+  if (deprecatedList.length > 0) {
+    const textCorpus = [
+      ...(doc.achievementCriteria || []).map(a => `${a.title} ${a.description}`),
+      ...(doc.journeys || []).map(j => `${j.title} ${j.description || ""}`),
+      ...(doc.glossary || []).map(g => `${g.displayName || ""} ${(g.aliases || []).join(" ")}`)
+    ].join("\n");
+    for (const d of deprecatedList) {
+      if (textCorpus.includes(d.label)) {
+        errors.push(`[LINT-011] 非推奨表記 '${d.label}' (${d.termId}) がドキュメント本文または語彙に含まれています。`);
+      }
+    }
+  }
+
+  // Requirements LINT-004 check
+  const reqMap = new Map((doc.requirements || []).map(r => [r.id, r]));
+  for (const r of (doc.requirements || [])) {
+    if (r.nodeKind === "Composite") {
+      const hasChild = (Array.isArray(r.childIds) && r.childIds.length > 0) ||
+        (doc.requirements || []).some(c => c.parentId === r.id);
+      if (!hasChild) {
+        errors.push(`[LINT-004] Composite requirement '${r.id}' に子要求が1件もありません（AC止めでは requirements: [] にしてください）。`);
+      }
+    }
+  }
+
+  // Journeys & initialStates integrity
+  const journeyIds = new Set();
+  const usedTermsInJourneys = new Set();
+  for (const j of (doc.journeys || [])) {
+    journeyIds.add(j.id);
+    for (const [tid, val] of Object.entries(j.initialStates || {})) {
+      const term = termById.get(tid);
+      if (!term) {
+        errors.push(`[JRN-STATE] Journey '${j.id}' の initialStates が未定義の語彙 '${tid}' を参照しています。`);
+        continue;
+      }
+      usedTermsInJourneys.add(tid);
+      const lt = term.logicalType || {};
+      if (lt.kind === "Enum" && !(lt.allowedValues || []).includes(val)) {
+        errors.push(`[JRN-STATE] Journey '${j.id}' の '${tid}' 初期値 '${val}' が allowedValues [${(lt.allowedValues || []).join(", ")}] に存在しません。`);
+      }
+    }
+  }
+
+  // AchievementCriteria checks (AC-ERR-001..004, AC-WARN-001..002)
+  const ratIds = new Set((doc.rationales || []).map(r => r.id));
+  const seenAcIds = new Set();
+  for (const ac of (doc.achievementCriteria || [])) {
+    if (!ac.id || seenAcIds.has(ac.id)) errors.push(`[AC-ERR-004] AC id '${ac.id}' が空または重複しています。`);
+    else seenAcIds.add(ac.id);
+
+    if (!ac.title || !ac.title.trim()) errors.push(`[AC-ERR-004] AC '${ac.id}' の title が空です。`);
+    if (!ac.rationaleId || !ratIds.has(ac.rationaleId)) {
+      errors.push(`[AC-ERR-001] AC '${ac.id}' の rationaleId '${ac.rationaleId}' が rationales に存在しません。`);
+    }
+
+    const compIds = Array.isArray(ac.linkedCompositeIds) ? ac.linkedCompositeIds : [];
+    if (compIds.length === 0) {
+      warnings.push(`[AC-WARN-001] Unrealized AC: '${ac.id}' has no linked Composite Requirement（ReqPipeline側で仕様化待ちToDo）。`);
+    } else {
+      for (const cid of compIds) {
+        const req = reqMap.get(cid);
+        if (!req || req.nodeKind !== "Composite") {
+          errors.push(`[AC-ERR-002] AC '${ac.id}' の linkedCompositeIds '${cid}' が有効な CompositeReq を指していません。`);
+        }
+      }
+    }
+
+    const jIds = Array.isArray(ac.linkedJourneyIds) ? ac.linkedJourneyIds : [];
+    for (const jid of jIds) {
+      if (!journeyIds.has(jid)) {
+        errors.push(`[AC-ERR-003] AC '${ac.id}' の linkedJourneyIds '${jid}' が journeys に存在しません。`);
+      }
+    }
+    if (jIds.length === 0 && !ac.manualVerificationNote) {
+      warnings.push(`[AC-WARN-002] AC '${ac.id}' に linkedJourneyIds も manualVerificationNote もありません。`);
+    }
+  }
+
+  // --- Trilogus Export Bridge Quality Gates (FSM / Event / Initial State) ---
+  const glossaryList = doc.glossary || [];
+  const acCount = (doc.achievementCriteria || []).length;
+  const eventTerms = glossaryList.filter(g => g.conceptType === "Event");
+  const lifecycleTerms = glossaryList.filter(g => g.conceptType === "LifecycleState");
+  const stateVarTerms = glossaryList.filter(g => g.conceptType === "StateVariable");
+
+  // 1) Event 抽出必須チェック（各ACにつき最低1件目安）
+  if (acCount > 0 && eventTerms.length === 0) {
+    warnings.push(`[BRIDGE-WARN-EVT] Event 語彙が 0 件です。User Story / AC / TS(When句) から各 AC につき最低 1 件以上の Event（TERM-EVT-###）を抽出してください。`);
+  } else if (acCount > 0 && eventTerms.length < acCount) {
+    warnings.push(`[BRIDGE-WARN-EVT] Event 語彙数 (${eventTerms.length}件) が確定 AC 件数 (${acCount}件) 未満です。取りこぼしたユーザー操作・外部トリガーがないか確認してください。`);
+  }
+
+  // 2) LifecycleState 存在チェック（ReqPipeline FSM 描画前提）
+  if (acCount > 0 && lifecycleTerms.length === 0) {
+    warnings.push(`[BRIDGE-WARN-FSM] LifecycleState 語彙が 0 件のため、ReqPipeline の FSM タブが空になります。イベントを受けて遷移する主役の状態を StateVariable ではなく LifecycleState（TERM-LC-###）に分類してください。`);
+  }
+
+  // 3) LifecycleState の Index 0 初期状態チェック（LINT-012 到達可能性起点）＋ FSM プレビュー
+  const NON_INITIAL_RE = /^(resolved|confirmed|completed|done|finished|closed|approved|success|succeeded|active|accepted|verified|published|paid|shipped|ready|valid|enabled|running|matched|selected|delivered)$/i;
+  for (const lc of lifecycleTerms) {
+    const vals = (lc.logicalType && Array.isArray(lc.logicalType.allowedValues)) ? lc.logicalType.allowedValues : [];
+    if (vals.length > 0) {
+      const initialState = vals[0];
+      const others = vals.slice(1).join(", ");
+      infos.push(`🔄 FSM対象 (LifecycleState): ${lc.id} ${lc.canonicalName} [Initial(Index 0): ${initialState}]${others ? ` → ${others}` : ""}`);
+      if (NON_INITIAL_RE.test(initialState)) {
+        warnings.push(`[BRIDGE-WARN-INIT] LifecycleState '${lc.id}' (${lc.canonicalName}) の先頭要素 '${initialState}' が確定/完了系に見えます。ReqPipeline の FSM は Index 0 を Initial 状態（LINT-012 起点）として扱うため、初期状態（Unknown / Unconfirmed / Idle 等）を先頭に置いてください。`);
+      }
+    }
+    if (lc.id && lc.id.startsWith("TERM-SV-")) {
+      warnings.push(`[BRIDGE-WARN-PREFIX] LifecycleState '${lc.id}' (${lc.canonicalName}) の ID プレフィックスが TERM-SV- になっています（推奨: TERM-LC-###）。`);
+    }
+  }
+  for (const sv of stateVarTerms) {
+    if (sv.id && sv.id.startsWith("TERM-LC-")) {
+      warnings.push(`[BRIDGE-WARN-PREFIX] StateVariable '${sv.id}' (${sv.canonicalName}) の ID プレフィックスが TERM-LC- になっています（推奨: TERM-SV-###）。`);
+    }
+  }
+
+  // Unused glossary warning (LINT-013 approximation)
+  for (const g of glossaryList) {
+    if (!usedTermsInJourneys.has(g.id) && (doc.requirements || []).length === 0) {
+      warnings.push(`[LINT-013] 仕様化待ち語彙: '${g.id}' (${g.canonicalName})`);
+    }
+  }
+
+  // Lateral Impact Preview (AC <-> AC via shared initialStates terms)
+  const termToAcs = new Map();
+  const journeyMap = new Map((doc.journeys || []).map(j => [j.id, j]));
+  for (const ac of (doc.achievementCriteria || [])) {
+    for (const jid of (ac.linkedJourneyIds || [])) {
+      const j = journeyMap.get(jid);
+      if (!j || !j.initialStates) continue;
+      for (const tid of Object.keys(j.initialStates)) {
+        if (!termToAcs.has(tid)) termToAcs.set(tid, new Set());
+        termToAcs.get(tid).add(ac.id);
+      }
+    }
+  }
+  for (const [tid, acSet] of termToAcs.entries()) {
+    if (acSet.size >= 2) {
+      const term = termById.get(tid);
+      const label = term ? `${tid} (${term.canonicalName})` : tid;
+      infos.push(`🔀 横展開影響（Lateral Impact）検出: ${Array.from(acSet).join(" ↔ ")} が共有状態 ${label} で接続されています。`);
+    }
+  }
+
+  const glossaryStats = {
+    total: glossaryList.length,
+    events: eventTerms.length,
+    lifecycleStates: lifecycleTerms.length,
+    stateVariables: stateVarTerms.length
+  };
+
+  return { errors, warnings, infos, glossaryStats };
+}
+
+function bumpMinorVersion(verStr) {
+  const clean = String(verStr || "0.1.0").replace(/^v/i, "");
+  const parts = clean.split(".").map(x => parseInt(x, 10));
+  if (parts.length === 3 && parts.every(n => !isNaN(n))) {
+    return `${parts[0]}.${parts[1] + 1}.0`;
+  }
+  return "0.2.0";
+}
+
+// ==========================================
+// 9. Export Bridge UI Handlers
+// ==========================================
+function openExportBridge() {
+  document.getElementById("expDocId").value = state.docMeta.documentId || "DOC-TRILOGUS-001";
+  document.getElementById("expDocVer").value = state.docMeta.documentVersion || "0.1.0";
+  document.getElementById("expSchemaVer").value = state.docMeta.schemaVersion || "2.2";
+  document.getElementById("expDocTitle").value = state.docMeta.title || "Trilogus Project";
+
+  if (!document.getElementById("glossaryDraftInput").value.trim()) {
+    document.getElementById("glossaryDraftInput").value = JSON.stringify({ newGlossaryTerms: [], journeyInitialStates: {} }, null, 2);
+  }
+  updateBaseStatusUi();
+  rebuildBridgePreview();
+  document.getElementById("exportModal").style.display = "flex";
+}
+
+function updateBaseStatusUi() {
+  const pills = document.getElementById("baseStatusPills");
+  const clearBtn = document.getElementById("clearBaseBtn");
+  if (!baseReqPipelineDoc) {
+    pills.innerHTML = `<span class="info-pill">初回エクスポートモード（ベースなし / requirements: []）</span>`;
+    clearBtn.style.display = "none";
+  } else {
+    const gCnt = (baseReqPipelineDoc.glossary || []).length;
+    const rCnt = (baseReqPipelineDoc.requirements || []).length;
+    const bCnt = (baseReqPipelineDoc.behaviorCatalog || []).length;
+    const sCnt = (baseReqPipelineDoc.journeys || []).reduce((acc, j) => acc + ((j.steps || []).length), 0);
+    pills.innerHTML = `
+      <span class="info-pill ok">♻️ 往復部分マージモード（ベース: v${escapeHtml(baseReqPipelineDoc.documentVersion || "?")}）</span>
+      <span class="info-pill">既存Glossary: ${gCnt}語彙（再利用対象）</span>
+      <span class="info-pill">温存Req: ${rCnt} / Behavior: ${bCnt} / Steps: ${sCnt}</span>
+    `;
+    clearBtn.style.display = "inline-flex";
+  }
+}
+
+function applyLoadedBaseDoc(parsed) {
+  baseReqPipelineDoc = parsed;
+  if (parsed.documentId) document.getElementById("expDocId").value = parsed.documentId;
+  if (parsed.title) document.getElementById("expDocTitle").value = parsed.title;
+  if (parsed.documentVersion) document.getElementById("expDocVer").value = bumpMinorVersion(parsed.documentVersion);
+  if (parsed.schemaVersion === "2.2" || parsed.schemaVersion === "2.3") {
+    document.getElementById("expSchemaVer").value = parsed.schemaVersion;
+  }
+  // 既存ベース読込時はドラフトの新規語彙をクリアして重複誤解を防ぐ（initialStatesは空から追記可能）
+  document.getElementById("glossaryDraftInput").value = JSON.stringify({
+    newGlossaryTerms: [],
+    journeyInitialStates: {}
+  }, null, 2);
+  updateBaseStatusUi();
+  rebuildBridgePreview();
+}
+
+function handleBaseFileUpload(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      applyLoadedBaseDoc(parsed);
+    } catch (e) {
+      alert("ベース JSON の読み込みに失敗しました: " + e.message);
+    }
+  };
+  reader.readAsText(file);
+  ev.target.value = "";
+}
+
+function loadSampleBaseJson() {
+  applyLoadedBaseDoc(JSON.parse(JSON.stringify(SAMPLE_BASE_REQPIPELINE_JSON)));
+  document.getElementById("glossaryStatusMsg").textContent =
+    "🧪 往復E2Eサンプル（既存Glossary 7件（System 1 / LifecycleState 2 / StateVariable 1 / Event 3）・Composite/AtomicReq 2件・Journey Steps 1件・AC-001リンク済み）をロードしました。";
+}
+
+function clearBaseJson() {
+  baseReqPipelineDoc = null;
+  document.getElementById("expDocVer").value = state.docMeta.documentVersion || "0.1.0";
+  updateBaseStatusUi();
+  rebuildBridgePreview();
+}
+
+async function extractGlossaryViaOllama() {
+  const btn = document.getElementById("btnExtractGlossary");
+  const statusEl = document.getElementById("glossaryStatusMsg");
+  btn.disabled = true;
+  const startTs = performance.now();
+  const tick = setInterval(() => {
+    statusEl.textContent = `⏳ Ollama ([GLOSSARY]) で語彙スケルトンと initialStates を抽出中... ${((performance.now() - startTs) / 1000).toFixed(1)}s`;
+  }, 100);
+
+  try {
+    const accepted = state.nodes.filter(n => n.status === "accepted");
+    const existingGlossarySummary = baseReqPipelineDoc && Array.isArray(baseReqPipelineDoc.glossary)
+      ? baseReqPipelineDoc.glossary.map(g =>
+          `- ${g.id} [${g.conceptType}] ${g.canonicalName} (${g.displayName || ""}) ` +
+          (g.logicalType && g.logicalType.kind === "Enum" ? `Enum:[${(g.logicalType.allowedValues || []).join(",")}]` : g.logicalType?.kind || "None")
+        ).join("\n")
+      : "(初回エクスポートのため既存 Glossary なし)";
+
+    const acAndEvidence = accepted
+      .filter(n => ["journey_step", "user_story", "achievement_criterion", "test_viewpoint", "test_spec"].includes(n.kind))
+      .map(n => {
+        let line = `- ${n.id} [${n.kind}]: ${n.title}`;
+        if (n.description) line += ` / ${n.description}`;
+        if (n.bdd) line += ` / BDD(Given:${n.bdd.given}, When:${n.bdd.when}, Then:${n.bdd.then})`;
+        return line;
+      }).join("\n");
+
+    const whenHints = accepted
+      .filter(n => n.kind === "test_spec" && n.bdd && n.bdd.when)
+      .map(n => `- ${n.id} When: ${n.bdd.when} (Given: ${n.bdd.given || ""})`)
+      .join("\n");
+
+    const acCount = accepted.filter(n => n.kind === "achievement_criterion").length;
+
+    const prompt = [
+      "[GLOSSARY]",
+      "[EXISTING_REQPIPELINE_GLOSSARY (DO NOT DUPLICATE; REUSE IDs IN journeyInitialStates)]",
+      existingGlossarySummary,
+      "",
+      "[TRILOGUS_ACCEPTED_NODES]",
+      acAndEvidence || "(確定ノードなし)",
+      "",
+      "[TRIGGER_HINTS_FROM_TS_WHEN (EXTRACT AS conceptType: Event)]",
+      whenHints || "(TSのWhen句なし。User Story / AC からユーザー操作・外部トリガーを抽出してください)",
+      "",
+      "[INSTRUCTION]",
+      "確定済み Journey (JRN-###) / User Story / AC / TV / TS をもとに、ReqPipeline v2.3.1 互換の newGlossaryTerms と journeyInitialStates を純粋な JSON のみで出力してください（behaviorCatalog は出力禁止）。",
+      `1. 【Event必須】現在 AC は ${acCount} 件あります。User Story / AC / TS の When 句からユーザー操作・外部トリガーを各 AC につき最低 1 件以上、必ず conceptType: "Event" (TERM-EVT-###, logicalType.kind: "None") として抽出してください。`,
+      "2. 【LifecycleState vs StateVariable の仕分け】イベントを受けて遷移する主役の状態は conceptType: \"LifecycleState\" (TERM-LC-###、FSM描画対象) に、事前条件（ガード）として参照する外部条件・カレンダー区分等は conceptType: \"StateVariable\" (TERM-SV-###) に明確に分類してください。",
+      "3. 【LifecycleState 先頭＝初期状態】ReqPipeline の FSM は LifecycleState の allowedValues[0] を Initial 状態（LINT-012 起点）として扱います。必ず初期状態（Unknown / Unconfirmed / Idle 等）を先頭要素に置き、Resolved / Confirmed 等の確定状態を先頭にしないでください。",
+      "4. 【既存Glossary再利用】既存 Glossary に合致する概念は新規作成せず既存 TERM-xxx ID を再利用し、不足分だけ新しい連番 ID で newGlossaryTerms に含めてください。",
+      "5. 複数の Journey (AC) にまたがる共有状態（LifecycleState / StateVariable）は必ず各 JRN-### の journeyInitialStates に入れてください。"
+    ].join("\n");
+
+    const raw = await rawOllamaRequest({ userPrompt: prompt, asJson: true });
+    const parsed = JSON.parse(stripCodeFences(raw));
+    document.getElementById("glossaryDraftInput").value = JSON.stringify({
+      newGlossaryTerms: Array.isArray(parsed.newGlossaryTerms) ? parsed.newGlossaryTerms : [],
+      journeyInitialStates: parsed.journeyInitialStates && typeof parsed.journeyInitialStates === "object" ? parsed.journeyInitialStates : {}
+    }, null, 2);
+    statusEl.textContent = `✅ Ollama から Glossary スケルトンを抽出しました（新規候補: ${(parsed.newGlossaryTerms || []).length}件）。下のプリフライト検証を確認してください。`;
+    rebuildBridgePreview();
+    saveLocal();
+  } catch (err) {
+    statusEl.textContent = `❌ 抽出エラー: ${err.message}`;
+  } finally {
+    clearInterval(tick);
+    btn.disabled = false;
+  }
+}
+
+function rebuildBridgePreview() {
+  state.docMeta = {
+    documentId: document.getElementById("expDocId").value.trim() || "DOC-TRILOGUS-001",
+    documentVersion: document.getElementById("expDocVer").value.trim() || "0.1.0",
+    schemaVersion: document.getElementById("expSchemaVer").value,
+    title: document.getElementById("expDocTitle").value.trim() || "Trilogus Export"
+  };
+
+  let glossaryDraft = { newGlossaryTerms: [], journeyInitialStates: {} };
+  let draftParseError = null;
+  const draftRaw = document.getElementById("glossaryDraftInput").value.trim();
+  if (draftRaw) {
+    try {
+      glossaryDraft = JSON.parse(draftRaw);
+    } catch (e) {
+      draftParseError = `Glossary ドラフト JSON 構文エラー: ${e.message}`;
+    }
+  }
+
+  const stampTsEvidence = document.getElementById("stampTsEvidenceChk").checked;
+  const { doc, mergeMeta } = buildReqPipelineDocument({
+    nodes: state.nodes,
+    edges: state.edges,
+    docMeta: state.docMeta,
+    glossaryDraft,
+    baseDoc: baseReqPipelineDoc,
+    stampTsEvidence
+  });
+
+  const lint = lintReqPipelineDocument(doc);
+  if (draftParseError) lint.errors.unshift(`[DRAFT] ${draftParseError}`);
+  lastBuiltExportDoc = doc;
+  lastLintSummary = lint;
+
+  // Update verdict pill
+  const verdict = document.getElementById("bridgeVerdictPill");
+  if (lint.errors.length === 0) {
+    verdict.className = "info-pill ok";
+    verdict.textContent = `✅ Error: 0件 / Warning: ${lint.warnings.length}件（インポート可能）`;
+  } else {
+    verdict.className = "info-pill err";
+    verdict.textContent = `❌ Error: ${lint.errors.length}件 / Warning: ${lint.warnings.length}件`;
+  }
+
+  // Merge summary pills
+  const summaryPills = document.getElementById("mergeSummaryPills");
+  const pillsHtml = [];
+  const gs = lint.glossaryStats || { events: 0, lifecycleStates: 0, stateVariables: 0 };
+  pillsHtml.push(`<span class="info-pill">AC: +${mergeMeta.addedAcIds.length}追加 / ${mergeMeta.updatedAcIds.length}更新</span>`);
+  pillsHtml.push(`<span class="info-pill">Glossary: 計${doc.glossary.length} (+${mergeMeta.addedGlossaryIds.length}新規)</span>`);
+  pillsHtml.push(`<span class="info-pill ${gs.events > 0 ? "ok" : "warn"}">Event: ${gs.events}</span>`);
+  pillsHtml.push(`<span class="info-pill ${gs.lifecycleStates > 0 ? "ok" : "warn"}">LifecycleState(FSM): ${gs.lifecycleStates}</span>`);
+  pillsHtml.push(`<span class="info-pill">StateVar(Guard): ${gs.stateVariables}</span>`);
+  if (mergeMeta.isMergeMode) {
+    pillsHtml.push(`<span class="info-pill ok">🔒 温存: Req ${mergeMeta.preservedRequirementsCount} / Steps ${mergeMeta.preservedStepCount} / AC-Req紐付 ${mergeMeta.preservedCompositeLinkCount}</span>`);
+  }
+  if (mergeMeta.orphanBaseAcs.length > 0 || mergeMeta.orphanBaseJourneys.length > 0) {
+    pillsHtml.push(`<span class="info-pill warn">🛡️ ベース専用ノード安全温存: ${[...mergeMeta.orphanBaseAcs, ...mergeMeta.orphanBaseJourneys].join(", ")}</span>`);
+  }
+  summaryPills.innerHTML = pillsHtml.join("");
+
+  // Lint & Info list
+  const listEl = document.getElementById("bridgeLintList");
+  const items = [];
+  for (const e of lint.errors) items.push(`<li class="err-item">${escapeHtml(e)}</li>`);
+  for (const i of lint.infos) items.push(`<li class="info-item">${escapeHtml(i)}</li>`);
+  if (mergeMeta.skippedDupGlossary.length > 0) {
+    items.push(`<li class="info-item">♻️ 既存 Glossary と重複したドラフト候補を自動スキップ（既存ID温存）: ${escapeHtml(mergeMeta.skippedDupGlossary.join(", "))}</li>`);
+  }
+  if (mergeMeta.orphanBaseAcs.length > 0) {
+    items.push(`<li class="warn-item">🛡️ Trilogus 側に無いベース AC (${escapeHtml(mergeMeta.orphanBaseAcs.join(", "))}) は孤立参照防止のため自動温存しました。</li>`);
+  }
+  for (const w of lint.warnings) items.push(`<li class="warn-item">${escapeHtml(w)}</li>`);
+  if (items.length === 0) items.push(`<li class="info-item">問題なし（Error 0 / Warning 0）</li>`);
+  listEl.innerHTML = items.join("");
+
+  document.getElementById("exportFileNameLabel").textContent = `${doc.documentId.toLowerCase()}.v2.json`;
+  document.getElementById("exportPreview").textContent = JSON.stringify(doc, null, 2);
+}
+
+function copyExportJson() {
+  if (!lastBuiltExportDoc) return;
+  navigator.clipboard.writeText(JSON.stringify(lastBuiltExportDoc, null, 2))
+    .then(() => alert("ReqPipeline v2.3.1 JSON をクリップボードにコピーしました。"));
+}
+
+function downloadExportJson() {
+  if (!lastBuiltExportDoc) return;
+  if (lastLintSummary.errors.length > 0) {
+    if (!confirm(`Linter Error が ${lastLintSummary.errors.length} 件残っています。そのままダウンロードしますか？`)) return;
+  }
+  const txt = JSON.stringify(lastBuiltExportDoc, null, 2);
+  const blob = new Blob([txt], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${lastBuiltExportDoc.documentId.toLowerCase()}.v2.json`;
+  a.click();
+}
+
+// ==========================================
+// 10. Rendering & Node Modal
+// ==========================================
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function detectAiSpeakerMeta(text) {
+  const hasCicero = /【\s*(?:キケロ(?:\s*[\(（]\s*Dev\s*[\)）])?|Cicero(?:\s*[\(（]\s*Dev\s*[\)）])?|Dev)\s*】/i.test(text);
+  const hasCato = /【\s*(?:カトー(?:\s*[\(（]\s*QA\s*[\)）])?|Cato(?:\s*[\(（]\s*QA\s*[\)）])?|QA)\s*】/i.test(text);
+  if (hasCicero && hasCato) return "🏛️ Logus（キケロ ＆ カトー）";
+  if (hasCicero) return "📜 キケロ（Dev）";
+  if (hasCato) return "⚖️ カトー（QA）";
+  return "🏛️ Logus（キケロ ＆ カトー）";
+}
+
+function formatAiHtml(text) {
+  const markerRe = /【\s*(?:(キケロ(?:\s*[\(（]\s*Dev\s*[\)）])?|Cicero(?:\s*[\(（]\s*Dev\s*[\)）])?|Dev)|(カトー(?:\s*[\(（]\s*QA\s*[\)）])?|Cato(?:\s*[\(（]\s*QA\s*[\)）])?|QA)|(POへ|議長へ|議長（PO）へ))\s*】/gi;
+  const matches = [];
+  let m;
+  while ((m = markerRe.exec(text)) !== null) {
+    let type = "cicero";
+    if (m[2]) type = "cato";
+    else if (m[3]) type = "po-ask";
+    matches.push({ index: m.index, end: m.index + m[0].length, type });
+  }
+
+  if (matches.length === 0) {
+    return { html: escapeHtml(text), structured: false };
+  }
+
+  const blocks = [];
+  const lead = text.slice(0, matches[0].index).trim();
+  if (lead) {
+    blocks.push(`<div class="speech-block">${escapeHtml(lead)}</div>`);
+  }
+
+  const headMap = {
+    cicero: '<div class="speech-head"><span class="role-tag role-dev">📜 キケロ</span><span class="role-sub">Dev · 体験と合意の整理</span></div>',
+    cato: '<div class="speech-head"><span class="role-tag role-qa">⚖️ カトー</span><span class="role-sub">QA · 品質と境界の監察</span></div>',
+    "po-ask": '<div class="speech-head"><span class="role-tag role-po-ask">🏛️ 議長（PO）への論点</span></div>'
+  };
+
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const nextStart = i + 1 < matches.length ? matches[i + 1].index : text.length;
+    const body = text.slice(cur.end, nextStart).trim();
+    blocks.push(`<div class="speech-block ${cur.type}">${headMap[cur.type]}${escapeHtml(body)}</div>`);
+  }
+
+  return { html: blocks.join(""), structured: true };
+}
+
+function appendMessage(sender, text, isTemp = false) {
+  if (!isTemp) state.messages.push({ sender, text });
+  const log = document.getElementById("chatLog");
+  const wrap = document.createElement("div");
+  wrap.className = `msg ${sender}`;
+
+  const meta = document.createElement("div");
+  meta.className = "msg-meta";
+  meta.textContent = sender === "po"
+    ? "🏛️ PO（議長 / あなた）"
+    : sender === "ai"
+      ? detectAiSpeakerMeta(text)
+      : "⚙️ Logus System";
+
+  const bubble = document.createElement("div");
+  bubble.className = "msg-bubble";
+  if (sender === "ai") {
+    const formatted = formatAiHtml(text);
+    if (formatted.structured) bubble.classList.add("forum-structured");
+    bubble.innerHTML = formatted.html;
+  } else {
+    bubble.textContent = text;
+  }
+
+  wrap.appendChild(meta);
+  wrap.appendChild(bubble);
+  log.appendChild(wrap);
+  log.scrollTop = log.scrollHeight;
+  return bubble;
+}
+
+function removeTempStatus(bubbleEl) {
+  if (bubbleEl && bubbleEl.parentElement) bubbleEl.parentElement.remove();
+}
+
+function renderChatLog() {
+  const log = document.getElementById("chatLog");
+  log.innerHTML = "";
+  const copy = [...state.messages];
+  state.messages = [];
+  for (const m of copy) appendMessage(m.sender, m.text, false);
+}
+
+function getRelatedNodeIds(rootId) {
+  if (!rootId) return new Set();
+  const related = new Set([rootId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const e of state.edges) {
+      if (related.has(e.target) && !related.has(e.source)) { related.add(e.source); changed = true; }
+    }
+  }
+  changed = true;
+  while (changed) {
+    changed = false;
+    for (const e of state.edges) {
+      if (related.has(e.source) && !related.has(e.target)) { related.add(e.target); changed = true; }
+    }
+  }
+  return related;
+}
+
+function renderCanvas() {
+  runCanvasLinter();
+
+  const proposedNodes = state.nodes.filter(n => n.status === "proposed");
+  const propBar = document.getElementById("proposalBar");
+  if (proposedNodes.length > 0) {
+    propBar.style.display = "flex";
+    document.getElementById("proposalCountText").textContent = `✨ 未承認の点線提案: ${proposedNodes.length}件`;
+  } else {
+    propBar.style.display = "none";
+  }
+
+  const relatedSet = getRelatedNodeIds(state.selectedNodeId);
+  const nodeMap = Object.fromEntries(state.nodes.map(n => [n.id, n]));
+  const container = document.getElementById("lanesContainer");
+  container.innerHTML = "";
+
+  LANES.forEach((lane, idx) => {
+    if (idx === 4) {
+      const div = document.createElement("div");
+      div.className = "lane-divider";
+      div.title = "左側：ReqPipelineへ引き継ぐ骨格 / 右側：ACを鍛える根拠（TV/TS）";
+      container.appendChild(div);
+    }
+
+    const laneNodes = state.nodes.filter(n => n.kind === lane.kind);
+    const col = document.createElement("div");
+    col.className = lane.group === "evidence" ? "lane-col evidence-lane" : "lane-col";
+
+    const header = document.createElement("div");
+    header.className = "lane-header";
+    header.innerHTML = `
+      <div class="lane-title-wrap">
+        <span class="lane-dot" style="background:${lane.color};"></span>
+        <span>${lane.label}</span>
+        <span style="color:var(--text-muted);font-weight:400;font-size:11px;">${lane.sub}</span>
+      </div>
+      <span class="lane-count">${laneNodes.length}</span>
+    `;
+    col.appendChild(header);
+
+    const cardsWrap = document.createElement("div");
+    cardsWrap.className = "lane-cards";
+
+    for (const node of laneNodes) {
+      const card = document.createElement("div");
+      const classes = ["node-card"];
+      if (node.status === "proposed") classes.push("proposed");
+      if (state.selectedNodeId === node.id) classes.push("selected");
+      else if (relatedSet.has(node.id)) classes.push("related");
+      card.className = classes.join(" ");
+
+      card.onclick = (ev) => {
+        if (ev.target.closest("button")) return;
+        state.selectedNodeId = state.selectedNodeId === node.id ? null : node.id;
+        renderCanvas();
+      };
+
+      const top = document.createElement("div");
+      top.className = "card-top";
+      const idSpan = document.createElement("span");
+      idSpan.className = "node-id";
+      idSpan.textContent = node.status === "proposed" ? `点線 ${node.id}` : node.id;
+      top.appendChild(idSpan);
+
+      const actDiv = document.createElement("div");
+      actDiv.className = "card-actions";
+      if (node.status === "proposed") {
+        const okBtn = document.createElement("button");
+        okBtn.className = "icon-btn emerald";
+        okBtn.textContent = "✓ 承認";
+        okBtn.onclick = () => acceptNode(node.id);
+        actDiv.appendChild(okBtn);
+
+        const ngBtn = document.createElement("button");
+        ngBtn.className = "icon-btn danger";
+        ngBtn.textContent = "✕";
+        ngBtn.onclick = () => rejectNode(node.id);
+        actDiv.appendChild(ngBtn);
+      }
+      const editBtn = document.createElement("button");
+      editBtn.className = "icon-btn";
+      editBtn.textContent = "✎";
+      editBtn.onclick = () => openNodeModal(node.id);
+      actDiv.appendChild(editBtn);
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "icon-btn";
+      delBtn.textContent = "🗑";
+      delBtn.onclick = () => deleteNode(node.id);
+      actDiv.appendChild(delBtn);
+
+      top.appendChild(actDiv);
+      card.appendChild(top);
+
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "node-title";
+      titleDiv.textContent = node.title;
+      card.appendChild(titleDiv);
+
+      if (node.description) {
+        const descDiv = document.createElement("div");
+        descDiv.className = "node-desc";
+        descDiv.textContent = node.description;
+        card.appendChild(descDiv);
+      }
+
+      if (node.viewpointTags && node.viewpointTags.length > 0) {
+        const tagsDiv = document.createElement("div");
+        tagsDiv.className = "tags-row";
+        for (const t of node.viewpointTags) {
+          const pill = document.createElement("span");
+          pill.className = "tag-pill";
+          pill.textContent = t;
+          tagsDiv.appendChild(pill);
+        }
+        card.appendChild(tagsDiv);
+      }
+
+      if (node.bdd) {
+        const bddDiv = document.createElement("div");
+        bddDiv.className = "bdd-box";
+        bddDiv.innerHTML = `
+          <div class="bdd-row"><span class="kw">GIVEN</span>${escapeHtml(node.bdd.given || "")}</div>
+          <div class="bdd-row"><span class="kw">WHEN</span>${escapeHtml(node.bdd.when || "")}</div>
+          <div class="bdd-row"><span class="kw">THEN</span>${escapeHtml(node.bdd.then || "")}</div>
+        `;
+        card.appendChild(bddDiv);
+      }
+
+      const inEdges = state.edges.filter(e => e.target === node.id);
+      const outEdges = state.edges.filter(e => e.source === node.id);
+      if (inEdges.length > 0 || outEdges.length > 0) {
+        const linksDiv = document.createElement("div");
+        linksDiv.className = "links-row";
+        for (const e of inEdges) {
+          const srcNode = nodeMap[e.source];
+          const valid = srcNode && ALLOWED_TRANSITIONS[`${srcNode.kind}->${node.kind}`] === e.relation;
+          const chip = document.createElement("span");
+          chip.className = valid ? "link-chip" : "link-chip invalid";
+          chip.textContent = `← ${e.source}`;
+          linksDiv.appendChild(chip);
+        }
+        for (const e of outEdges) {
+          const tgtNode = nodeMap[e.target];
+          const valid = tgtNode && ALLOWED_TRANSITIONS[`${node.kind}->${tgtNode.kind}`] === e.relation;
+          const chip = document.createElement("span");
+          chip.className = valid ? "link-chip" : "link-chip invalid";
+          chip.textContent = `→ ${e.target}`;
+          linksDiv.appendChild(chip);
+        }
+        card.appendChild(linksDiv);
+      }
+
+      cardsWrap.appendChild(card);
+    }
+
+    col.appendChild(cardsWrap);
+    container.appendChild(col);
+  });
+}
+
+function renderAll() {
+  renderChatLog();
+  renderCanvas();
+}
+
+function toggleBddFields() {
+  const kind = document.getElementById("editNodeKind").value;
+  document.getElementById("stakeholderField").style.display = kind === "wish" ? "flex" : "none";
+  document.getElementById("bddFieldsGroup").style.display = (kind === "test_spec" || kind === "test_viewpoint" || kind === "achievement_criterion") ? "flex" : "none";
+  document.getElementById("bddOnlyInputs").style.display = kind === "test_spec" ? "flex" : "none";
+}
+
+function openNodeModal(nodeId = null) {
+  const isEdit = Boolean(nodeId);
+  document.getElementById("nodeModalTitle").textContent = isEdit ? `ノード編集 (${nodeId})` : "新規ノード手動追加";
+  document.getElementById("editNodeId").value = nodeId || "";
+
+  const parentSel = document.getElementById("editNodeParent");
+  parentSel.innerHTML = '<option value="">（接続なし）</option>';
+  for (const n of state.nodes) {
+    if (n.id === nodeId) continue;
+    const opt = document.createElement("option");
+    opt.value = n.id;
+    opt.textContent = `${n.id} [${n.kind}]: ${n.title.slice(0, 34)}`;
+    parentSel.appendChild(opt);
+  }
+
+  if (isEdit) {
+    const n = state.nodes.find(x => x.id === nodeId);
+    document.getElementById("editNodeKind").value = n.kind;
+    document.getElementById("editNodeKind").disabled = true;
+    document.getElementById("editNodeTitle").value = n.title;
+    document.getElementById("editNodeDesc").value = n.description || "";
+    document.getElementById("editNodeStakeholder").value = n.stakeholder || "";
+    document.getElementById("editNodeTags").value = (n.viewpointTags || []).join(", ");
+    document.getElementById("editNodeGiven").value = (n.bdd && n.bdd.given) || "";
+    document.getElementById("editNodeWhen").value = (n.bdd && n.bdd.when) || "";
+    document.getElementById("editNodeThen").value = (n.bdd && n.bdd.then) || "";
+    const existingParent = state.edges.find(e => e.target === nodeId);
+    parentSel.value = existingParent ? existingParent.source : "";
+  } else {
+    document.getElementById("editNodeKind").disabled = false;
+    document.getElementById("editNodeKind").value = "achievement_criterion";
+    document.getElementById("editNodeTitle").value = "";
+    document.getElementById("editNodeDesc").value = "";
+    document.getElementById("editNodeStakeholder").value = "";
+    document.getElementById("editNodeTags").value = "";
+    document.getElementById("editNodeGiven").value = "";
+    document.getElementById("editNodeWhen").value = "";
+    document.getElementById("editNodeThen").value = "";
+  }
+  toggleBddFields();
+  document.getElementById("nodeModal").style.display = "flex";
+}
+
+function saveNodeFromModal() {
+  const editId = document.getElementById("editNodeId").value;
+  const kind = document.getElementById("editNodeKind").value;
+  const title = document.getElementById("editNodeTitle").value.trim();
+  const description = document.getElementById("editNodeDesc").value.trim();
+  const stakeholder = document.getElementById("editNodeStakeholder").value.trim();
+  const parentId = document.getElementById("editNodeParent").value;
+
+  if (!title) { alert("タイトルを入力してください。"); return; }
+
+  const tags = document.getElementById("editNodeTags").value.split(",").map(s => s.trim()).filter(Boolean);
+  const bdd = kind === "test_spec" ? {
+    given: document.getElementById("editNodeGiven").value.trim(),
+    when: document.getElementById("editNodeWhen").value.trim(),
+    then: document.getElementById("editNodeThen").value.trim()
+  } : undefined;
+
+  let targetId = editId;
+  if (editId) {
+    const n = state.nodes.find(x => x.id === editId);
+    n.title = title;
+    n.description = description;
+    n.stakeholder = kind === "wish" && stakeholder ? stakeholder : undefined;
+    n.viewpointTags = tags.length ? tags : undefined;
+    n.bdd = bdd;
+    state.edges = state.edges.filter(e => e.target !== editId);
+  } else {
+    targetId = allocateNextAcceptedId(kind);
+    state.nodes.push({
+      id: targetId,
+      kind,
+      title,
+      description,
+      stakeholder: kind === "wish" && stakeholder ? stakeholder : undefined,
+      status: "accepted",
+      viewpointTags: tags.length ? tags : undefined,
+      bdd
+    });
+  }
+
+  if (parentId) {
+    const pNode = state.nodes.find(x => x.id === parentId);
+    const rel = (pNode && ALLOWED_TRANSITIONS[`${pNode.kind}->${kind}`]) || "related";
+    state.edges.push({ id: `E-${Date.now()}`, source: parentId, target: targetId, relation: rel, status: "accepted" });
+  }
+
+  closeModal("nodeModal");
+  saveLocal();
+  renderCanvas();
+}
+
+function closeModal(id) { document.getElementById(id).style.display = "none"; }
+function toggleRag() {
+  const body = document.getElementById("ragBody");
+  const hidden = body.style.display === "none";
+  body.style.display = hidden ? "block" : "none";
+  document.getElementById("ragToggleIcon").textContent = hidden ? "▼" : "▶";
+}
+
+document.getElementById("chatInput").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); sendChat("both"); }
+});
+["ollamaUrl", "ollamaModel", "noThinkChk", "ragInput"].forEach(id => {
+  document.getElementById(id).addEventListener("change", saveLocal);
+});
+
+loadLocal();
+</script>
+</body>
+</html>
