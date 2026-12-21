@@ -159,10 +159,10 @@ public sealed class OllamaChatClient : ILlmClient, IDisposable
         if (!response.IsSuccessStatusCode)
         {
             var detail = TryExtractErrorDetail(responseText);
-            throw new HttpRequestException(
-                string.IsNullOrWhiteSpace(detail)
-                    ? $"Ollama HTTP {(int)response.StatusCode}"
-                    : $"Ollama HTTP {(int)response.StatusCode}: {detail}");
+            var message = string.IsNullOrWhiteSpace(detail)
+                ? $"Ollama HTTP {(int)response.StatusCode}"
+                : $"Ollama HTTP {(int)response.StatusCode}: {detail}";
+            throw new HttpRequestException(message, inner: null, statusCode: response.StatusCode);
         }
 
         var parsed = JsonSerializer.Deserialize<OllamaChatApiResponse>(responseText, ApiJsonOptions);

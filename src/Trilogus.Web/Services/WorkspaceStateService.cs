@@ -39,6 +39,8 @@ public sealed class WorkspaceStateService : IDisposable
     private readonly WorkspaceStorageService _storage;
     private CancellationTokenSource? _activeCts;
     private CancellationTokenSource? _glossaryCts;
+    private string? _preMergeDocumentVersion;
+    private string? _preMergeGlossaryDraftJson;
     private HashSet<string> _relatedNodeIds = new(StringComparer.Ordinal);
     private IReadOnlyList<LintIssue> _canvasLintIssues = [];
 
@@ -124,6 +126,8 @@ public sealed class WorkspaceStateService : IDisposable
         // Reset base ReqPipeline JSON and synchronize Glossary draft with target preset.
         BaseReqPipelineDocument = null;
         BaseDocumentLabel = null;
+        _preMergeDocumentVersion = null;
+        _preMergeGlossaryDraftJson = null;
         GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(preset.GlossaryDraft);
         GlossaryStatusMessage = null;
         GlossaryStatusIsError = false;
@@ -266,6 +270,13 @@ public sealed class WorkspaceStateService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(baseDocument);
 
+        // Save initial-mode version & glossary draft only on first transition into merge mode.
+        if (BaseReqPipelineDocument is null)
+        {
+            _preMergeDocumentVersion = Workspace.DocMeta.DocumentVersion;
+            _preMergeGlossaryDraftJson = GlossaryDraftJson;
+        }
+
         BaseReqPipelineDocument = baseDocument;
         BaseDocumentLabel = string.IsNullOrWhiteSpace(label) ? baseDocument.DocumentId : label;
 
@@ -309,6 +320,19 @@ public sealed class WorkspaceStateService : IDisposable
 
         BaseReqPipelineDocument = null;
         BaseDocumentLabel = null;
+
+        if (_preMergeDocumentVersion is not null)
+        {
+            Workspace.DocMeta.DocumentVersion = _preMergeDocumentVersion;
+            _preMergeDocumentVersion = null;
+        }
+
+        if (_preMergeGlossaryDraftJson is not null)
+        {
+            GlossaryDraftJson = _preMergeGlossaryDraftJson;
+            _preMergeGlossaryDraftJson = null;
+        }
+
         GlossaryStatusMessage = null;
         GlossaryStatusIsError = false;
 
@@ -383,10 +407,12 @@ public sealed class WorkspaceStateService : IDisposable
         }
         catch (HttpRequestException ex)
         {
-            // Protect existing GlossaryDraftJson on network/CORS error.
+            // Protect existing GlossaryDraftJson on network/CORS or API error.
             GlossaryStatusIsError = true;
-            GlossaryStatusMessage = $"Glossary 抽出通信エラー（既存ドラフトを保護しました）: {ex.Message}";
-            if (!_llmSettings.UseMock)
+            GlossaryStatusMessage = ex.StatusCode is null
+                ? $"Glossary 抽出通信エラー（既存ドラフトを保護しました）: {ex.Message}"
+                : $"Glossary 抽出 API エラー（既存ドラフトを保護しました）: {ex.Message}";
+            if (!_llmSettings.UseMock && ex.StatusCode is null)
             {
                 ConnectionStatus = OllamaConnectionStatus.Error;
                 ShowCorsBanner = true;
@@ -794,7 +820,7 @@ public sealed class WorkspaceStateService : IDisposable
         }
         catch (HttpRequestException ex)
         {
-            if (!_llmSettings.UseMock)
+            if (!_llmSettings.UseMock && ex.StatusCode is null)
             {
                 ConnectionStatus = OllamaConnectionStatus.Error;
                 ShowCorsBanner = true;
@@ -803,7 +829,9 @@ public sealed class WorkspaceStateService : IDisposable
             Workspace.Messages.Add(new TrilogusChatMessage
             {
                 Sender = "system",
-                Text = $"通信エラー: {ex.Message}"
+                Text = ex.StatusCode is null
+                    ? $"通信エラー: {ex.Message}"
+                    : $"API エラー: {ex.Message}"
             });
         }
         catch (Exception ex)
