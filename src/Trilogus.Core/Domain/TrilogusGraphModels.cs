@@ -112,6 +112,14 @@ public sealed class TrilogusDocumentMeta
     public string Title { get; set; } = "Trilogus Project";
 }
 
+public static class TrilogusChatSenders
+{
+    public const string Po = "po";
+    public const string Ai = "ai";
+    public const string System = "system";
+    public const string TopicBreak = "topic_break";
+}
+
 public sealed class TrilogusChatMessage
 {
     public string Sender { get; set; } = string.Empty;

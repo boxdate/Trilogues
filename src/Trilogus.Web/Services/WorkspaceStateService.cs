@@ -89,6 +89,12 @@ public sealed class WorkspaceStateService : IDisposable
     public bool GlossaryStatusIsError { get; private set; }
 
     public int ProposedNodeCount => Workspace.Nodes.Count(n => n.Status == TrilogusNodeStatus.Proposed);
+    public int? LastPromptTokens { get; private set; }
+    public int? LastOutputTokens { get; private set; }
+    public string? LastDoneReason { get; private set; }
+    public int PromptTokenWarningThreshold => (int)(_llmSettings.NumCtx * 0.70);
+    public bool IsPromptTokenHigh => LastPromptTokens.HasValue && LastPromptTokens.Value > PromptTokenWarningThreshold;
+    public bool SuggestTopicBreakAfterAccept { get; private set; }
 
     public async Task InitializeAsync()
     {
@@ -131,6 +137,10 @@ public sealed class WorkspaceStateService : IDisposable
         GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(preset.GlossaryDraft);
         GlossaryStatusMessage = null;
         GlossaryStatusIsError = false;
+        LastPromptTokens = null;
+        LastOutputTokens = null;
+        LastDoneReason = null;
+        SuggestTopicBreakAfterAccept = false;
 
         RefreshDerivedState();
         await PersistAsync();
@@ -141,7 +151,8 @@ public sealed class WorkspaceStateService : IDisposable
         bool? useMock = null,
         string? endpointUrl = null,
         string? modelName = null,
-        bool? noThink = null)
+        bool? noThink = null,
+        int? numCtx = null)
     {
         var endpointOrModelChanged = false;
 
@@ -169,6 +180,12 @@ public sealed class WorkspaceStateService : IDisposable
         if (noThink.HasValue)
         {
             _llmSettings.NoThink = noThink.Value;
+        }
+
+        if (numCtx.HasValue)
+        {
+            _llmSettings.NumCtx = numCtx.Value;
+            _llmSettings.Normalize();
         }
 
         if (endpointOrModelChanged)
@@ -368,14 +385,18 @@ public sealed class WorkspaceStateService : IDisposable
         try
         {
             var prompt = ForumPromptBuilder.BuildGlossaryPrompt(Workspace, BaseReqPipelineDocument);
+            var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Glossary);
             var response = await _llmClient.SendChatAsync(
                 new LlmChatRequest(
                     ForumPromptMode.Glossary,
                     prompt,
                     ExpectJson: true,
                     WorkspaceContext: Workspace,
-                    BaseDocumentContext: BaseReqPipelineDocument),
+                    BaseDocumentContext: BaseReqPipelineDocument,
+                    SystemPrompt: systemPrompt),
                 ct);
+
+            RecordTokenUsage(response);
 
             var cleaned = TrilogusPatchApplier.StripCodeFences(response.Content);
             var parsed = JsonSerializer.Deserialize<GlossaryDraftPayload>(cleaned, ReqPipelineJsonOptions.Default);
@@ -496,6 +517,40 @@ public sealed class WorkspaceStateService : IDisposable
         NotifyStateChanged();
     }
 
+    public async Task InsertTopicBreakAsync()
+    {
+        SuggestTopicBreakAfterAccept = false;
+
+        if (Workspace.Messages.Count > 0
+            && string.Equals(Workspace.Messages[^1].Sender, TrilogusChatSenders.TopicBreak, StringComparison.OrdinalIgnoreCase))
+        {
+            NotifyStateChanged();
+            return;
+        }
+
+        Workspace.Messages.Add(new TrilogusChatMessage
+        {
+            Sender = TrilogusChatSenders.TopicBreak,
+            Text = string.Empty
+        });
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task RemoveMessageAsync(TrilogusChatMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (!Workspace.Messages.Remove(message))
+        {
+            return;
+        }
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
     public async Task SendDiscussionAsync(ForumPromptMode mode, string? poInput)
     {
         if (IsBusy || IsExtractingGlossary)
@@ -508,7 +563,7 @@ public sealed class WorkspaceStateService : IDisposable
         {
             Workspace.Messages.Add(new TrilogusChatMessage
             {
-                Sender = "po",
+                Sender = TrilogusChatSenders.Po,
                 Text = trimmed
             });
         }
@@ -517,7 +572,10 @@ public sealed class WorkspaceStateService : IDisposable
             return;
         }
 
-        var prompt = ForumPromptBuilder.BuildChatPrompt(mode, Workspace);
+        SuggestTopicBreakAfterAccept = false;
+
+        var prompt = ForumPromptBuilder.BuildChatPrompt(mode, Workspace, focusedNodeIds: RelatedNodeIds);
+        var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(mode);
         var busyText = mode switch
         {
             ForumPromptMode.Cicero => "キケロが整理中...",
@@ -528,13 +586,18 @@ public sealed class WorkspaceStateService : IDisposable
         await RunLlmOperationAsync(
             busyText,
             ct => _llmClient.SendChatAsync(
-                new LlmChatRequest(mode, prompt, ExpectJson: false, WorkspaceContext: Workspace),
+                new LlmChatRequest(
+                    mode,
+                    prompt,
+                    ExpectJson: false,
+                    WorkspaceContext: Workspace,
+                    SystemPrompt: systemPrompt),
                 ct),
             response =>
             {
                 Workspace.Messages.Add(new TrilogusChatMessage
                 {
-                    Sender = "ai",
+                    Sender = TrilogusChatSenders.Ai,
                     Text = response.Content
                 });
             });
@@ -552,17 +615,28 @@ public sealed class WorkspaceStateService : IDisposable
         {
             Workspace.Messages.Add(new TrilogusChatMessage
             {
-                Sender = "po",
+                Sender = TrilogusChatSenders.Po,
                 Text = trimmed
             });
+            SuggestTopicBreakAfterAccept = false;
         }
 
-        var prompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, Workspace, trimmed);
+        var prompt = ForumPromptBuilder.BuildChatPrompt(
+            ForumPromptMode.Json,
+            Workspace,
+            trimmed,
+            focusedNodeIds: RelatedNodeIds);
+        var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Json);
 
         await RunLlmOperationAsync(
             "6レーン差分を抽出中...",
             ct => _llmClient.SendChatAsync(
-                new LlmChatRequest(ForumPromptMode.Json, prompt, ExpectJson: true, WorkspaceContext: Workspace),
+                new LlmChatRequest(
+                    ForumPromptMode.Json,
+                    prompt,
+                    ExpectJson: true,
+                    WorkspaceContext: Workspace,
+                    SystemPrompt: systemPrompt),
                 ct),
             response =>
             {
@@ -643,9 +717,11 @@ public sealed class WorkspaceStateService : IDisposable
 
         Workspace.Messages.Add(new TrilogusChatMessage
         {
-            Sender = "system",
+            Sender = TrilogusChatSenders.System,
             Text = $"提案ノード {acceptedCount}件を承認し、確定IDを採番しました。"
         });
+
+        SuggestTopicBreakAfterAccept = true;
 
         RefreshDerivedState();
         await PersistAsync();
@@ -808,6 +884,7 @@ public sealed class WorkspaceStateService : IDisposable
         try
         {
             var response = await operation(_activeCts.Token);
+            RecordTokenUsage(response);
             onSuccess(response);
         }
         catch (OperationCanceledException)
@@ -941,6 +1018,16 @@ public sealed class WorkspaceStateService : IDisposable
         }
 
         return $"E-{(max + 1).ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private void RecordTokenUsage(LlmChatResponse response)
+    {
+        if (response.PromptTokens.HasValue || response.OutputTokens.HasValue || !string.IsNullOrWhiteSpace(response.DoneReason))
+        {
+            LastPromptTokens = response.PromptTokens;
+            LastOutputTokens = response.OutputTokens;
+            LastDoneReason = response.DoneReason;
+        }
     }
 
     private Task PersistAsync() => _storage.SaveAsync(ActivePresetKey, Workspace, _llmSettings, GlossaryDraftJson);

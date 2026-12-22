@@ -1,8 +1,8 @@
 FROM hf.co/en0002/Qwen4-35B-A3B-ja-clean-GGUF
 
 # 12GB VRAM + 32GB RAM 向け・応答速度＆JSON安定化バランス設定
-PARAMETER num_ctx 6144
-PARAMETER num_predict 2048
+PARAMETER num_ctx 16384
+PARAMETER num_predict 4096
 PARAMETER temperature 0.4
 PARAMETER top_p 0.85
 PARAMETER min_p 0.05

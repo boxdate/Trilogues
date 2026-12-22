@@ -227,3 +227,48 @@
 .composer-actions .btn-extract {
     margin-left: auto;
 }
+
+.composer-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.token-usage {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+}
+
+.token-usage.is-high {
+    color: var(--accent-brass);
+    font-weight: 600;
+}
+
+/* Topic Break Divider */
+.topic-break-entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+}
+
+.topic-break-line {
+    flex: 1 1 auto;
+    height: 0;
+    border-top: 1px solid var(--border-strong);
+}
+
+.topic-break-label {
+    font-size: 11px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+}
+
+.topic-break-remove {
+    padding: 1px 5px;
+    font-size: 10.5px;
+    color: var(--ink-secondary);
+}

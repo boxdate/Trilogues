@@ -31,10 +31,24 @@
     <div class="chat-log" @ref="_chatLogRef">
         @foreach (var msg in State.Workspace.Messages)
         {
+            if (string.Equals(msg.Sender, TrilogusChatSenders.TopicBreak, StringComparison.OrdinalIgnoreCase))
+            {
+                <div class="topic-break-entry" role="separator" aria-label="話題の区切り">
+                    <span class="topic-break-line"></span>
+                    <span class="topic-break-label">話題の区切り</span>
+                    <button type="button"
+                            class="btn btn-compact topic-break-remove"
+                            disabled="@State.IsBusy"
+                            @onclick="() => State.RemoveMessageAsync(msg)">削除</button>
+                    <span class="topic-break-line"></span>
+                </div>
+                continue;
+            }
+
             var senderClass = msg.Sender.ToLowerInvariant() switch
             {
-                "po" => "po",
-                "ai" => "ai",
+                TrilogusChatSenders.Po => "po",
+                TrilogusChatSenders.Ai => "ai",
                 _ => "system"
             };
 
@@ -76,6 +90,19 @@
                 <button type="button" class="btn btn-cato" @onclick="State.CancelOngoingRequest">中断</button>
             }
             <button type="button" class="btn btn-brass btn-extract" disabled="@State.IsBusy" @onclick="ExtractMapAsync">マップ抽出</button>
+        </div>
+
+        <div class="composer-meta">
+            <button type="button"
+                    class="btn btn-compact @(State.SuggestTopicBreakAfterAccept ? "btn-brass" : string.Empty)"
+                    disabled="@State.IsBusy"
+                    @onclick="State.InsertTopicBreakAsync">話題を区切る</button>
+
+            @if (State.LastPromptTokens.HasValue || State.LastOutputTokens.HasValue)
+            {
+                <span class="token-usage @(State.IsPromptTokenHigh ? "is-high" : string.Empty)"
+                      title="@GetTokenUsageTitle()">@FormatTokenUsage()</span>
+            }
         </div>
     </div>
 </section>
@@ -162,6 +189,26 @@
     private void SyncRagDraft()
     {
         _ragDraft = string.Join('\n', State.Workspace.RagSnippets);
+    }
+
+    private string FormatTokenUsage()
+    {
+        var promptStr = State.LastPromptTokens.HasValue
+            ? State.LastPromptTokens.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+            : "-";
+        var outputStr = State.LastOutputTokens.HasValue
+            ? State.LastOutputTokens.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+            : "-";
+        return $"in {promptStr} / out {outputStr}";
+    }
+
+    private string GetTokenUsageTitle()
+    {
+        var ctx = State.LlmSettings.NumCtx.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        var threshold = State.PromptTokenWarningThreshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        return State.IsPromptTokenHigh
+            ? $"入力トークンが num_ctx ({ctx}) の 70% ({threshold}) を超えています。話題の区切り挿入を推奨します。"
+            : $"直近リクエストの実測トークン数（num_ctx: {ctx}）";
     }
 
     private static string GetSenderLabel(TrilogusChatMessage msg)

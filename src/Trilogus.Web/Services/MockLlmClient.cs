@@ -31,7 +31,16 @@ public sealed class MockLlmClient : ILlmClient
         };
 
         sw.Stop();
-        return new LlmChatResponse(content, Model: "mock-trilogus", Elapsed: sw.Elapsed);
+        var inputChars = (request.SystemPrompt?.Length ?? 0) + (request.Prompt?.Length ?? 0);
+        var estimatedPromptTokens = Math.Max(1, (int)Math.Ceiling(inputChars / 2.0));
+        var estimatedOutputTokens = Math.Max(1, (int)Math.Ceiling(content.Length / 2.0));
+        return new LlmChatResponse(
+            content,
+            Model: "mock-trilogus",
+            Elapsed: sw.Elapsed,
+            PromptTokens: estimatedPromptTokens,
+            OutputTokens: estimatedOutputTokens,
+            DoneReason: "stop");
     }
 
     private static string GetLatestPoTopic(TrilogusWorkspaceDocument? workspace)

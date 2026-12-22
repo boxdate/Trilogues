@@ -132,20 +132,34 @@ public sealed class OllamaChatClient : ILlmClient, IDisposable
             ? LlmConnectionSettings.DefaultModelName
             : _settings.ModelName.Trim();
 
+        var messages = new List<OllamaChatApiMessage>(2);
+        if (!string.IsNullOrWhiteSpace(request.SystemPrompt))
+        {
+            messages.Add(new OllamaChatApiMessage
+            {
+                Role = "system",
+                Content = request.SystemPrompt
+            });
+        }
+
+        messages.Add(new OllamaChatApiMessage
+        {
+            Role = "user",
+            Content = request.Prompt
+        });
+
         var apiRequest = new OllamaChatApiRequest
         {
             Model = model,
             Stream = false,
             Think = !_settings.NoThink,
             Format = request.ExpectJson ? "json" : null,
-            Messages =
-            [
-                new OllamaChatApiMessage
-                {
-                    Role = "user",
-                    Content = request.Prompt
-                }
-            ]
+            Options = new OllamaChatOptions
+            {
+                NumCtx = _settings.NumCtx,
+                NumPredict = request.ExpectJson ? 4096 : null
+            },
+            Messages = messages
         };
 
         var jsonPayload = JsonSerializer.Serialize(apiRequest, ApiJsonOptions);
@@ -166,6 +180,11 @@ public sealed class OllamaChatClient : ILlmClient, IDisposable
         }
 
         var parsed = JsonSerializer.Deserialize<OllamaChatApiResponse>(responseText, ApiJsonOptions);
+        if (request.ExpectJson && string.Equals(parsed?.DoneReason, "length", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("出力がトークン上限（num_predict）に達して JSON が途中で切れました。対象を絞って再度マップ抽出を実行してください。");
+        }
+
         var replyContent = parsed?.Message?.Content;
         if (string.IsNullOrWhiteSpace(replyContent))
         {
@@ -175,7 +194,10 @@ public sealed class OllamaChatClient : ILlmClient, IDisposable
         return new LlmChatResponse(
             Content: replyContent,
             Model: parsed?.Model ?? model,
-            Elapsed: sw.Elapsed);
+            Elapsed: sw.Elapsed,
+            PromptTokens: parsed?.PromptEvalCount,
+            OutputTokens: parsed?.EvalCount,
+            DoneReason: parsed?.DoneReason);
     }
 
     public void Dispose()
@@ -230,7 +252,17 @@ public sealed class OllamaChatClient : ILlmClient, IDisposable
         public bool Stream { get; set; }
         public bool Think { get; set; }
         public string? Format { get; set; }
+        public OllamaChatOptions? Options { get; set; }
         public List<OllamaChatApiMessage> Messages { get; set; } = [];
+    }
+
+    private sealed class OllamaChatOptions
+    {
+        [JsonPropertyName("num_ctx")]
+        public int NumCtx { get; set; }
+
+        [JsonPropertyName("num_predict")]
+        public int? NumPredict { get; set; }
     }
 
     private sealed class OllamaChatApiMessage
@@ -243,5 +275,14 @@ public sealed class OllamaChatClient : ILlmClient, IDisposable
     {
         public string? Model { get; set; }
         public OllamaChatApiMessage? Message { get; set; }
+
+        [JsonPropertyName("done_reason")]
+        public string? DoneReason { get; set; }
+
+        [JsonPropertyName("prompt_eval_count")]
+        public int? PromptEvalCount { get; set; }
+
+        [JsonPropertyName("eval_count")]
+        public int? EvalCount { get; set; }
     }
 }

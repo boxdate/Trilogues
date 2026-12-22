@@ -12,11 +12,15 @@ public sealed class LlmConnectionSettings
 {
     public const string DefaultEndpointUrl = "http://localhost:11434";
     public const string DefaultModelName = "trilogus";
+    public const int DefaultNumCtx = 16384;
+    public const int MinNumCtx = 2048;
+    public const int MaxNumCtx = 131072;
 
     public bool UseMock { get; set; } = true;
     public string EndpointUrl { get; set; } = DefaultEndpointUrl;
     public string ModelName { get; set; } = DefaultModelName;
     public bool NoThink { get; set; } = true;
+    public int NumCtx { get; set; } = DefaultNumCtx;
 
     public void Normalize()
     {
@@ -26,6 +30,9 @@ public sealed class LlmConnectionSettings
         ModelName = string.IsNullOrWhiteSpace(ModelName)
             ? DefaultModelName
             : ModelName.Trim();
+        NumCtx = NumCtx <= 0
+            ? DefaultNumCtx
+            : Math.Clamp(NumCtx, MinNumCtx, MaxNumCtx);
     }
 
     public LlmConnectionSettings Clone() => new()
@@ -33,7 +40,8 @@ public sealed class LlmConnectionSettings
         UseMock = UseMock,
         EndpointUrl = EndpointUrl,
         ModelName = ModelName,
-        NoThink = NoThink
+        NoThink = NoThink,
+        NumCtx = NumCtx
     };
 
     public void CopyFrom(LlmConnectionSettings source)
@@ -43,6 +51,7 @@ public sealed class LlmConnectionSettings
         EndpointUrl = source.EndpointUrl;
         ModelName = source.ModelName;
         NoThink = source.NoThink;
+        NumCtx = source.NumCtx;
         Normalize();
     }
 }

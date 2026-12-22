@@ -117,4 +117,148 @@ public sealed class PromptsAndSpeechParserTests
         Assert.DoesNotContain("ゴミ捨ての度に調べる必要がない状態にしたいんだよね", prompt);
         Assert.DoesNotContain("前夜20時までに翌日のゴミ種類が分かる体験", prompt);
     }
+
+    [Fact]
+    public void ForumPromptBuilder_BuildSystemPrompt_SeparatesModesWithoutSchemaLeakage()
+    {
+        var bothSystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Both);
+        var ciceroSystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Cicero);
+        var catoSystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Cato);
+
+        // Discussion modes share a minimal dialogue system prompt for KV-cache reuse.
+        Assert.Equal(bothSystem, ciceroSystem);
+        Assert.Equal(bothSystem, catoSystem);
+        Assert.Contains("【キケロ (Dev)】", bothSystem);
+        Assert.Contains("【カトー (QA)】", bothSystem);
+        Assert.Contains("【POへ】", bothSystem);
+        Assert.DoesNotContain("newGlossaryTerms", bothSystem);
+        Assert.DoesNotContain("journeyInitialStates", bothSystem);
+        Assert.DoesNotContain("addNodes", bothSystem);
+        Assert.DoesNotContain("addEdges", bothSystem);
+        Assert.DoesNotContain("tempId", bothSystem);
+        Assert.DoesNotContain("LifecycleState", bothSystem);
+
+        var jsonSystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Json);
+        Assert.Contains("addNodes", jsonSystem);
+        Assert.Contains("tempId", jsonSystem);
+        Assert.Contains("system_requirement", jsonSystem);
+        Assert.Contains("test_spec", jsonSystem);
+        Assert.Contains("bdd", jsonSystem);
+        Assert.DoesNotContain("newGlossaryTerms", jsonSystem);
+
+        var glossarySystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Glossary);
+        Assert.Contains("newGlossaryTerms", glossarySystem);
+        Assert.Contains("journeyInitialStates", glossarySystem);
+        Assert.Contains("Event", glossarySystem);
+        Assert.Contains("LifecycleState", glossarySystem);
+        Assert.Contains("StateVariable", glossarySystem);
+        Assert.Contains("allowedValues[0]", glossarySystem);
+        Assert.Contains("LINT-009", glossarySystem);
+        Assert.Contains("LINT-010", glossarySystem);
+    }
+
+    [Fact]
+    public void ForumPromptBuilder_TopicBreak_ExcludesMessagesBeforeLatestMarker()
+    {
+        var ws = BuiltInPresets.CreateGarbagePreset().Workspace;
+        ws.Messages.Clear();
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Po, Text = "OldTopic-1" });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Ai, Text = "OldTopic-2" });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.TopicBreak, Text = string.Empty });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Po, Text = "MiddleTopic-1" });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.TopicBreak, Text = string.Empty });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Po, Text = "CurrentTopic-PO" });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.System, Text = "SystemIgnored" });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Ai, Text = "CurrentTopic-AI" });
+
+        var prompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Both, ws);
+
+        Assert.DoesNotContain("OldTopic-1", prompt);
+        Assert.DoesNotContain("OldTopic-2", prompt);
+        Assert.DoesNotContain("MiddleTopic-1", prompt);
+        Assert.DoesNotContain("SystemIgnored", prompt);
+        Assert.Contains("CurrentTopic-PO", prompt);
+        Assert.Contains("CurrentTopic-AI", prompt);
+    }
+
+    [Fact]
+    public void ForumPromptBuilder_RecentCharBudget_DropsOlderTurnsAndAlwaysKeepsLatestTurn()
+    {
+        var ws = BuiltInPresets.CreateGarbagePreset().Workspace;
+        ws.Messages.Clear();
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Po, Text = new string('A', 60) });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Ai, Text = new string('B', 60) });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Po, Text = "LATEST_SHORT" });
+
+        var partialPrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Both, ws, maxRecentChars: 110);
+        Assert.DoesNotContain(new string('A', 60), partialPrompt);
+        Assert.Contains(new string('B', 60), partialPrompt);
+        Assert.Contains("LATEST_SHORT", partialPrompt);
+
+        // Even when the newest turn alone exceeds maxRecentChars, it must be preserved.
+        ws.Messages.Clear();
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Po, Text = "OLDER_TURN" });
+        ws.Messages.Add(new TrilogusChatMessage { Sender = TrilogusChatSenders.Ai, Text = "LATEST_VERY_LONG_" + new string('Z', 120) });
+
+        var tinyBudgetPrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Both, ws, maxRecentChars: 30);
+        Assert.DoesNotContain("OLDER_TURN", tinyBudgetPrompt);
+        Assert.Contains("LATEST_VERY_LONG_" + new string('Z', 120), tinyBudgetPrompt);
+    }
+
+    [Fact]
+    public void ForumPromptBuilder_AdaptiveCompression_AppliesToChatAndJson_ButBypassedForGlossary()
+    {
+        var ws = new TrilogusWorkspaceDocument();
+        for (var i = 1; i <= 16; i++)
+        {
+            var kind = i <= 4 ? TrilogusNodeKind.JourneyStep
+                : i <= 8 ? TrilogusNodeKind.AchievementCriterion
+                : TrilogusNodeKind.TestSpec;
+            var id = kind switch
+            {
+                TrilogusNodeKind.JourneyStep => $"JRN-{i:D3}",
+                TrilogusNodeKind.AchievementCriterion => $"AC-{i:D3}",
+                _ => $"TS-{i:D3}"
+            };
+
+            ws.Nodes.Add(new TrilogusNode
+            {
+                Id = id,
+                Kind = kind,
+                Title = $"タイトル-{i}",
+                Description = $"詳細説明-{i}",
+                Status = TrilogusNodeStatus.Accepted,
+                Bdd = kind == TrilogusNodeKind.TestSpec
+                    ? new BddSpec
+                    {
+                        Given = $"前提-{i}",
+                        When = $"操作-{i}",
+                        Then = $"結果-{i}"
+                    }
+                    : null
+            });
+        }
+
+        var focused = new HashSet<string>(StringComparer.Ordinal) { "JRN-001", "AC-005" };
+
+        var chatPrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Both, ws, focusedNodeIds: focused);
+        Assert.Contains("- JRN-001 [journey_step]: タイトル-1 (詳細説明-1)", chatPrompt);
+        Assert.Contains("- AC-005 [achievement_criterion]: タイトル-5 (詳細説明-5)", chatPrompt);
+        Assert.Contains("- JRN-002 [journey_step]: タイトル-2", chatPrompt);
+        Assert.DoesNotContain("詳細説明-2", chatPrompt);
+        Assert.Contains("- TS-016 [test_spec]: タイトル-16", chatPrompt);
+        Assert.DoesNotContain("詳細説明-16", chatPrompt);
+
+        var jsonPrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, ws, focusedNodeIds: focused);
+        Assert.Contains("- AC-005 [achievement_criterion]: タイトル-5 (詳細説明-5)", jsonPrompt);
+        Assert.DoesNotContain("詳細説明-16", jsonPrompt);
+
+        // Glossary extraction must bypass adaptive compression and include every node's description & BDD.
+        var glossaryPrompt = ForumPromptBuilder.BuildGlossaryPrompt(ws);
+        Assert.Contains("詳細説明-1", glossaryPrompt);
+        Assert.Contains("詳細説明-2", glossaryPrompt);
+        Assert.Contains("詳細説明-16", glossaryPrompt);
+        Assert.Contains("BDD(Given:前提-16, When:操作-16, Then:結果-16)", glossaryPrompt);
+        Assert.Contains("TS-016 When: 操作-16", glossaryPrompt);
+    }
 }
