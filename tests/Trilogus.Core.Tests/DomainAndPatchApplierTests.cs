@@ -177,4 +177,67 @@ public sealed class DomainAndPatchApplierTests
         Assert.DoesNotContain(workspace.Nodes, n => n.Id == "T-TV-9");
         Assert.DoesNotContain(workspace.Edges, e => e.Source == "T-TV-9" || e.Target == "T-TV-9");
     }
+
+    [Fact]
+    public void ApplyPatch_NormalizesHarmlessKindAliases_DropsForbiddenReqAliases_IgnoresNonTestSpecBdd_AndRecordsUnknownKinds()
+    {
+        var workspace = new TrilogusWorkspaceDocument();
+        var raw = """
+            {
+              "role": "dev_ai",
+              "message": "別名揺れと禁止レーンの検証",
+              "addNodes": [
+                { "tempId": "T-RAT-1", "kind": "rationale", "title": "要望" },
+                { "tempId": "T-JRN-1", "kind": "journey", "title": "体験" },
+                { "tempId": "T-US-1", "kind": "story", "title": "ストーリー" },
+                {
+                  "tempId": "T-AC-1",
+                  "kind": "acceptance_criterion",
+                  "title": "達成基準1",
+                  "bdd": { "given": "不要G", "when": "不要W", "then": "不要T" }
+                },
+                { "tempId": "T-AC-2", "kind": "ac", "title": "達成基準2" },
+                { "tempId": "T-TV-1", "kind": "viewpoint", "title": "観点1" },
+                { "tempId": "T-TV-2", "kind": "tv", "title": "観点2" },
+                {
+                  "tempId": "T-TS-1",
+                  "kind": "ts",
+                  "title": "テスト仕様1",
+                  "bdd": { "given": "G1", "when": "W1", "then": "T1" }
+                },
+                { "tempId": "T-REQ-1", "kind": "system_requirement", "title": "禁止1" },
+                { "tempId": "T-REQ-2", "kind": "req", "title": "禁止2" },
+                { "tempId": "T-REQ-3", "kind": "requirement", "title": "禁止3" },
+                { "tempId": "T-UNK-1", "kind": "custom_lane", "title": "未知1" },
+                { "tempId": "T-UNK-2", "kind": "mystery_kind", "title": "未知2" }
+              ],
+              "addEdges": []
+            }
+            """;
+
+        var result = TrilogusPatchApplier.ApplyPatch(workspace, raw);
+
+        Assert.True(result.Success);
+        Assert.Equal(8, result.AddedNodeIds.Count);
+        Assert.Equal(3, result.DroppedSystemRequirementCount);
+        Assert.Equal(2, result.SkippedUnknownKindCount);
+        Assert.Equal(["custom_lane", "mystery_kind"], result.SkippedUnknownKinds);
+
+        Assert.Equal(TrilogusNodeKind.Wish, workspace.Nodes.Single(n => n.Id == "T-RAT-1").Kind);
+        Assert.Equal(TrilogusNodeKind.JourneyStep, workspace.Nodes.Single(n => n.Id == "T-JRN-1").Kind);
+        Assert.Equal(TrilogusNodeKind.UserStory, workspace.Nodes.Single(n => n.Id == "T-US-1").Kind);
+        Assert.Equal(TrilogusNodeKind.AchievementCriterion, workspace.Nodes.Single(n => n.Id == "T-AC-1").Kind);
+        Assert.Equal(TrilogusNodeKind.AchievementCriterion, workspace.Nodes.Single(n => n.Id == "T-AC-2").Kind);
+        Assert.Equal(TrilogusNodeKind.TestViewpoint, workspace.Nodes.Single(n => n.Id == "T-TV-1").Kind);
+        Assert.Equal(TrilogusNodeKind.TestViewpoint, workspace.Nodes.Single(n => n.Id == "T-TV-2").Kind);
+        Assert.Equal(TrilogusNodeKind.TestSpec, workspace.Nodes.Single(n => n.Id == "T-TS-1").Kind);
+
+        // Non-test_spec nodes must ignore extraneous bdd; test_spec preserves it.
+        Assert.Null(workspace.Nodes.Single(n => n.Id == "T-AC-1").Bdd);
+        var tsBdd = workspace.Nodes.Single(n => n.Id == "T-TS-1").Bdd;
+        Assert.NotNull(tsBdd);
+        Assert.Equal("G1", tsBdd.Given);
+        Assert.Equal("W1", tsBdd.When);
+        Assert.Equal("T1", tsBdd.Then);
+    }
 }

@@ -3,6 +3,7 @@ using Microsoft.JSInterop;
 using Trilogus.Core.Bridge;
 using Trilogus.Core.Domain;
 using Trilogus.Core.Presets;
+using Trilogus.Core.Prompts;
 
 namespace Trilogus.Web.Services;
 
@@ -12,6 +13,7 @@ public sealed class PersistedWorkspaceEnvelope
     public TrilogusWorkspaceDocument Workspace { get; set; } = new();
     public LlmConnectionSettings? LlmSettings { get; set; }
     public string? GlossaryDraftJson { get; set; }
+    public DiscussionPhase CurrentPhase { get; set; } = DiscussionPhase.Story;
 }
 
 public sealed class WorkspaceStorageService
@@ -80,7 +82,8 @@ public sealed class WorkspaceStorageService
         string presetKey,
         TrilogusWorkspaceDocument workspace,
         LlmConnectionSettings llmSettings,
-        string glossaryDraftJson)
+        string glossaryDraftJson,
+        DiscussionPhase currentPhase = DiscussionPhase.Story)
     {
         try
         {
@@ -89,7 +92,8 @@ public sealed class WorkspaceStorageService
                 PresetKey = presetKey,
                 Workspace = workspace,
                 LlmSettings = llmSettings.Clone(),
-                GlossaryDraftJson = glossaryDraftJson
+                GlossaryDraftJson = glossaryDraftJson,
+                CurrentPhase = currentPhase
             };
             var json = JsonSerializer.Serialize(envelope, ReqPipelineJsonOptions.Default);
             await _jsRuntime.InvokeVoidAsync("trilogusInterop.saveStorage", StorageKey, json);

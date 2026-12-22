@@ -261,4 +261,71 @@ public sealed class PromptsAndSpeechParserTests
         Assert.Contains("BDD(Given:前提-16, When:操作-16, Then:結果-16)", glossaryPrompt);
         Assert.Contains("TS-016 When: 操作-16", glossaryPrompt);
     }
+
+    [Fact]
+    public void ForumPromptBuilder_SystemPrompts_ContainNoGarbageDomainVocabulary_AndEnforceBddConstraint()
+    {
+        var forbiddenDomainWords = new[]
+        {
+            "祝日振替",
+            "ゴミ",
+            "GarbageGuideApp",
+            "CollectionDisplayState",
+            "MunicipalitySelectionState",
+            "ScheduleRuleState"
+        };
+
+        foreach (var mode in Enum.GetValues<ForumPromptMode>())
+        {
+            var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(mode);
+            foreach (var word in forbiddenDomainWords)
+            {
+                Assert.DoesNotContain(word, systemPrompt);
+            }
+        }
+
+        var jsonSystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Json);
+        Assert.Contains("test_spec のみ必須", jsonSystem);
+        Assert.Contains("test_spec 以外の kind では bdd を出力しない", jsonSystem);
+
+        var dialogueSystem = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Both);
+        Assert.Contains("進行ルール", dialogueSystem);
+    }
+
+    [Fact]
+    public void ForumPromptBuilder_JsonExtraction_GuidesUpstreamFirstOrderByCanvasFrontier()
+    {
+        // 1. Empty canvas -> require wish -> journey_step -> user_story -> achievement_criterion (no TV/TS yet)
+        var emptyWs = new TrilogusWorkspaceDocument();
+        var emptyPrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, emptyWs);
+        Assert.Contains("確定キャンバスが空のため", emptyPrompt);
+        Assert.Contains("wish → journey_step → user_story → achievement_criterion", emptyPrompt);
+        Assert.Contains("test_viewpoint / test_spec は出力しないでください", emptyPrompt);
+
+        // 2. Accepted US without AC -> explicitly require derives_ac achievement_criterion for that US
+        var usOnlyWs = new TrilogusWorkspaceDocument
+        {
+            Nodes =
+            [
+                new TrilogusNode { Id = "RAT-001", Kind = TrilogusNodeKind.Wish, Title = "要望", Status = TrilogusNodeStatus.Accepted },
+                new TrilogusNode { Id = "JRN-001", Kind = TrilogusNodeKind.JourneyStep, Title = "体験", Status = TrilogusNodeStatus.Accepted },
+                new TrilogusNode { Id = "US-001", Kind = TrilogusNodeKind.UserStory, Title = "ストーリー", Status = TrilogusNodeStatus.Accepted }
+            ],
+            Edges =
+            [
+                new TrilogusEdge { Id = "E-1", Source = "RAT-001", Target = "JRN-001", Relation = TrilogusRelations.Motivates, Status = TrilogusNodeStatus.Accepted },
+                new TrilogusEdge { Id = "E-2", Source = "JRN-001", Target = "US-001", Relation = TrilogusRelations.FocusesOn, Status = TrilogusNodeStatus.Accepted }
+            ]
+        };
+        var usPrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, usOnlyWs);
+        Assert.Contains("US-001", usPrompt);
+        Assert.Contains("achievement_criterion（AC）がまだありません", usPrompt);
+        Assert.Contains("derives_ac", usPrompt);
+
+        // 3. Complete upstream (Garbage preset) -> new topic goes up to AC, existing AC goes to TV/TS
+        var completeWs = BuiltInPresets.CreateGarbagePreset().Workspace;
+        var completePrompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, completeWs);
+        Assert.Contains("必ず achievement_criterion まで出力", completePrompt);
+        Assert.Contains("既存 AC への検証観点・例外補強の場合のみ test_viewpoint → test_spec", completePrompt);
+    }
 }

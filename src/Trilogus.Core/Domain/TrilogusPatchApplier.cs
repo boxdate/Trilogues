@@ -15,6 +15,7 @@ public sealed class PatchApplyResult
     public List<string> AddedEdgeIds { get; init; } = [];
     public int DroppedSystemRequirementCount { get; init; }
     public int SkippedUnknownKindCount { get; init; }
+    public List<string> SkippedUnknownKinds { get; init; } = [];
     public int SkippedInvalidEdgeCount { get; init; }
     public Dictionary<string, string> RemappedTempIds { get; init; } = new(StringComparer.Ordinal);
 }
@@ -94,7 +95,7 @@ public static class TrilogusPatchApplier
         var addedNodeIds = new List<string>();
         var addedEdgeIds = new List<string>();
         var droppedReqCount = 0;
-        var skippedUnknownKindCount = 0;
+        var skippedUnknownKinds = new List<string>();
         var skippedInvalidEdgeCount = 0;
 
         if (patch.AddNodes is not null)
@@ -106,15 +107,15 @@ public static class TrilogusPatchApplier
                     continue;
                 }
 
-                if (string.Equals(rawNode.Kind?.Trim(), SixLaneRules.ForbiddenSystemRequirementKind, StringComparison.OrdinalIgnoreCase))
+                if (SixLaneRules.IsForbiddenSystemRequirementKind(rawNode.Kind))
                 {
                     droppedReqCount++;
                     continue;
                 }
 
-                if (!SixLaneRules.TryParseKind(rawNode.Kind, out var kind))
+                if (!SixLaneRules.TryParseKindWithAliases(rawNode.Kind, out var kind))
                 {
-                    skippedUnknownKindCount++;
+                    skippedUnknownKinds.Add(string.IsNullOrWhiteSpace(rawNode.Kind) ? "(空)" : rawNode.Kind.Trim());
                     continue;
                 }
 
@@ -155,7 +156,7 @@ public static class TrilogusPatchApplier
                     Stakeholder = string.IsNullOrWhiteSpace(rawNode.Stakeholder) ? null : rawNode.Stakeholder.Trim(),
                     Status = TrilogusNodeStatus.Proposed,
                     ViewpointTags = tags is { Count: > 0 } ? tags : null,
-                    Bdd = rawNode.Bdd is not null
+                    Bdd = kind == TrilogusNodeKind.TestSpec && rawNode.Bdd is not null
                         ? new BddSpec
                         {
                             Given = rawNode.Bdd.Given ?? string.Empty,
@@ -217,7 +218,8 @@ public static class TrilogusPatchApplier
             AddedNodeIds = addedNodeIds,
             AddedEdgeIds = addedEdgeIds,
             DroppedSystemRequirementCount = droppedReqCount,
-            SkippedUnknownKindCount = skippedUnknownKindCount,
+            SkippedUnknownKindCount = skippedUnknownKinds.Count,
+            SkippedUnknownKinds = skippedUnknownKinds,
             SkippedInvalidEdgeCount = skippedInvalidEdgeCount,
             RemappedTempIds = idRemap
         };
