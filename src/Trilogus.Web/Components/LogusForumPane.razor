@@ -4,7 +4,11 @@
 
 <section class="forum-pane" aria-label="LOGUS 対話広場">
     <div class="forum-header">
-        <h2 class="forum-title">LOGUS</h2>
+        <div class="forum-heading-group">
+            <h2 class="forum-title">LOGUS</h2>
+            <span class="forum-phase-status"
+                  title="現在フェーズ・対象ノード（/next, /story, /ac, /tv, /focus で変更）">@FormatPhaseStatus()</span>
+        </div>
         <div class="forum-participants">
             <span class="participant-cicero">キケロ</span>
             <span class="participant-cato">カトー</span>
@@ -31,10 +35,25 @@
     <div class="chat-log" @ref="_chatLogRef">
         @foreach (var msg in State.Workspace.Messages)
         {
+            if (string.Equals(msg.Sender, TrilogusChatSenders.TopicBreak, StringComparison.OrdinalIgnoreCase))
+            {
+                var breakLabel = string.IsNullOrWhiteSpace(msg.Text) ? "話題の区切り" : msg.Text;
+                <div class="topic-break-entry" role="separator" aria-label="@breakLabel">
+                    <span class="topic-break-line"></span>
+                    <span class="topic-break-label">@breakLabel</span>
+                    <button type="button"
+                            class="btn btn-compact topic-break-remove"
+                            disabled="@State.IsBusy"
+                            @onclick="() => State.RemoveMessageAsync(msg)">削除</button>
+                    <span class="topic-break-line"></span>
+                </div>
+                continue;
+            }
+
             var senderClass = msg.Sender.ToLowerInvariant() switch
             {
-                "po" => "po",
-                "ai" => "ai",
+                TrilogusChatSenders.Po => "po",
+                TrilogusChatSenders.Ai => "ai",
                 _ => "system"
             };
 
@@ -60,12 +79,35 @@
     </div>
 
     <div class="chat-composer">
-        <textarea class="textarea-control composer-textarea"
-                  @ref="_composerRef"
-                  @bind="_draftInput"
-                  @bind:event="oninput"
-                  disabled="@State.IsBusy"
-                  placeholder="要望・論点を入力（Ctrl+Enter で議論送信）"></textarea>
+        <div class="composer-input-wrap">
+            @if (ShowSlashPopup)
+            {
+                <ul class="slash-popup" role="listbox" aria-label="スラッシュコマンド候補">
+                    @for (var i = 0; i < _slashSuggestions.Count; i++)
+                    {
+                        var index = i;
+                        var item = _slashSuggestions[index];
+                        var isActive = index == _slashSelectedIndex;
+                        <li class="slash-popup-item @(isActive ? "active" : string.Empty)"
+                            role="option"
+                            aria-selected="@isActive"
+                            @onmousedown:preventDefault="true"
+                            @onclick="() => ApplySlashSuggestionAsync(item, executeIfNoArg: true)">
+                            <span class="slash-cmd">@item.Usage</span>
+                            <span class="slash-desc">@item.Description</span>
+                        </li>
+                    }
+                </ul>
+            }
+
+            <textarea class="textarea-control composer-textarea"
+                      @ref="_composerRef"
+                      data-slash-open="@(ShowSlashPopup ? "true" : "false")"
+                      value="@_draftInput"
+                      @oninput="OnComposerInput"
+                      disabled="@State.IsBusy"
+                      placeholder="要望・論点を入力（/help でコマンド一覧・Ctrl+Enter で送信）"></textarea>
+        </div>
 
         <div class="composer-actions">
             <button type="button" class="btn btn-primary" disabled="@State.IsBusy" @onclick="() => SendDiscussionAsync(ForumPromptMode.Both)">議論</button>
@@ -76,6 +118,19 @@
                 <button type="button" class="btn btn-cato" @onclick="State.CancelOngoingRequest">中断</button>
             }
             <button type="button" class="btn btn-brass btn-extract" disabled="@State.IsBusy" @onclick="ExtractMapAsync">マップ抽出</button>
+        </div>
+
+        <div class="composer-meta">
+            <button type="button"
+                    class="btn btn-compact @(State.SuggestTopicBreakAfterAccept ? "btn-brass" : string.Empty)"
+                    disabled="@State.IsBusy"
+                    @onclick="State.InsertTopicBreakAsync">話題を区切る</button>
+
+            @if (State.LastPromptTokens.HasValue || State.LastOutputTokens.HasValue)
+            {
+                <span class="token-usage @(State.IsPromptTokenHigh ? "is-high" : string.Empty)"
+                      title="@GetTokenUsageTitle()">@FormatTokenUsage()</span>
+            }
         </div>
     </div>
 </section>
@@ -89,6 +144,11 @@
     private string _ragDraft = string.Empty;
     private string _draftInput = string.Empty;
     private int _lastMessageCount;
+    private IReadOnlyList<SlashCommandDefinition> _slashSuggestions = [];
+    private int _slashSelectedIndex;
+    private bool _slashPopupDismissed;
+
+    private bool ShowSlashPopup => !State.IsBusy && !_slashPopupDismissed && _slashSuggestions.Count > 0;
 
     protected override void OnInitialized()
     {
@@ -101,7 +161,12 @@
         if (!_composerRegistered)
         {
             _dotNetRef = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("trilogusInterop.registerCtrlEnterHandler", _composerRef, _dotNetRef, nameof(OnCtrlEnterAsync));
+            await JS.InvokeVoidAsync(
+                "trilogusInterop.registerCtrlEnterHandler",
+                _composerRef,
+                _dotNetRef,
+                nameof(OnCtrlEnterAsync),
+                nameof(OnSlashKeyAsync));
             _composerRegistered = true;
         }
 
@@ -124,6 +189,68 @@
         await SendDiscussionAsync(ForumPromptMode.Both);
     }
 
+    [JSInvokable]
+    public async Task OnSlashKeyAsync(string key)
+    {
+        if (!ShowSlashPopup)
+        {
+            return;
+        }
+
+        switch (key)
+        {
+            case "ArrowDown":
+                _slashSelectedIndex = (_slashSelectedIndex + 1) % _slashSuggestions.Count;
+                StateHasChanged();
+                break;
+            case "ArrowUp":
+                _slashSelectedIndex = (_slashSelectedIndex - 1 + _slashSuggestions.Count) % _slashSuggestions.Count;
+                StateHasChanged();
+                break;
+            case "Escape":
+                _slashPopupDismissed = true;
+                StateHasChanged();
+                break;
+            case "Tab":
+                await ApplySlashSuggestionAsync(_slashSuggestions[_slashSelectedIndex], executeIfNoArg: false);
+                break;
+            case "Enter":
+                await ApplySlashSuggestionAsync(_slashSuggestions[_slashSelectedIndex], executeIfNoArg: true);
+                break;
+        }
+    }
+
+    private void OnComposerInput(ChangeEventArgs e)
+    {
+        _draftInput = e.Value?.ToString() ?? string.Empty;
+        _slashPopupDismissed = false;
+        RefreshSlashSuggestions();
+    }
+
+    private void RefreshSlashSuggestions()
+    {
+        _slashSuggestions = SlashCommandParser.GetSuggestions(_draftInput);
+        _slashSelectedIndex = 0;
+    }
+
+    private async Task ApplySlashSuggestionAsync(SlashCommandDefinition definition, bool executeIfNoArg)
+    {
+        var expectsArgument = definition.Kind is SlashCommandKind.Focus or SlashCommandKind.Extract;
+        if (expectsArgument || !executeIfNoArg)
+        {
+            _draftInput = expectsArgument ? $"{definition.Command} " : definition.Command;
+            _slashSuggestions = [];
+            _slashPopupDismissed = true;
+            StateHasChanged();
+            return;
+        }
+
+        _draftInput = string.Empty;
+        _slashSuggestions = [];
+        _slashPopupDismissed = false;
+        await State.ExecuteComposerInputAsync(ForumPromptMode.Both, definition.Command);
+    }
+
     private void ToggleRag()
     {
         _ragExpanded = !_ragExpanded;
@@ -143,14 +270,27 @@
     {
         var text = _draftInput;
         _draftInput = string.Empty;
-        await State.SendDiscussionAsync(mode, text);
+        _slashSuggestions = [];
+        _slashPopupDismissed = false;
+        await State.ExecuteComposerInputAsync(mode, text);
     }
 
     private async Task ExtractMapAsync()
     {
         var text = _draftInput;
         _draftInput = string.Empty;
+        _slashSuggestions = [];
+        _slashPopupDismissed = false;
         await State.ExtractMapPatchAsync(text);
+    }
+
+    private string FormatPhaseStatus()
+    {
+        var step = DiscussionPhaseRules.GetStepNumber(State.CurrentPhase);
+        var label = DiscussionPhaseRules.GetShortLabel(State.CurrentPhase);
+        return string.IsNullOrWhiteSpace(State.SelectedNodeId)
+            ? $"[{step}/3 {label}]"
+            : $"[{step}/3 {label} · {State.SelectedNodeId}]";
     }
 
     private void HandleStateChanged()
@@ -162,6 +302,26 @@
     private void SyncRagDraft()
     {
         _ragDraft = string.Join('\n', State.Workspace.RagSnippets);
+    }
+
+    private string FormatTokenUsage()
+    {
+        var promptStr = State.LastPromptTokens.HasValue
+            ? State.LastPromptTokens.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+            : "-";
+        var outputStr = State.LastOutputTokens.HasValue
+            ? State.LastOutputTokens.Value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+            : "-";
+        return $"in {promptStr} / out {outputStr}";
+    }
+
+    private string GetTokenUsageTitle()
+    {
+        var ctx = State.LlmSettings.NumCtx.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        var threshold = State.PromptTokenWarningThreshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        return State.IsPromptTokenHigh
+            ? $"入力トークンが num_ctx ({ctx}) の 70% ({threshold}) を超えています。話題の区切り挿入を推奨します。"
+            : $"直近リクエストの実測トークン数（num_ctx: {ctx}）";
     }
 
     private static string GetSenderLabel(TrilogusChatMessage msg)

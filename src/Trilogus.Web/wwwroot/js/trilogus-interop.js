@@ -233,7 +233,7 @@
             }
         },
 
-        registerCtrlEnterHandler(element, dotNetRef, methodName) {
+        registerCtrlEnterHandler(element, dotNetRef, methodName, slashKeyMethodName) {
             if (!element || !dotNetRef) {
                 return;
             }
@@ -241,9 +241,22 @@
             this.unregisterCtrlEnterHandler(element);
 
             const listener = (e) => {
-                if (!e.isComposing && e.keyCode !== 229 && (e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                if (e.isComposing || e.keyCode === 229) {
+                    return;
+                }
+
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                     e.preventDefault();
                     dotNetRef.invokeMethodAsync(methodName);
+                    return;
+                }
+
+                if (slashKeyMethodName && element.dataset.slashOpen === "true") {
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab" || e.key === "Escape"
+                        || (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey)) {
+                        e.preventDefault();
+                        dotNetRef.invokeMethodAsync(slashKeyMethodName, e.key);
+                    }
                 }
             };
 

@@ -9,12 +9,16 @@ public sealed record LlmChatRequest(
     string Prompt,
     bool ExpectJson = false,
     TrilogusWorkspaceDocument? WorkspaceContext = null,
-    KnowledgeGraphDocument? BaseDocumentContext = null);
+    KnowledgeGraphDocument? BaseDocumentContext = null,
+    string? SystemPrompt = null);
 
 public sealed record LlmChatResponse(
     string Content,
     string? Model = null,
-    TimeSpan Elapsed = default);
+    TimeSpan Elapsed = default,
+    int? PromptTokens = null,
+    int? OutputTokens = null,
+    string? DoneReason = null);
 
 public interface ILlmClient
 {

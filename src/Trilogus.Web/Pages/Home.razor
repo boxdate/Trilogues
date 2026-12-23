@@ -35,6 +35,20 @@
                            value="@State.LlmSettings.ModelName"
                            @onchange="OnModelChangedAsync" />
 
+                    <select class="select-control header-ctx-select"
+                            aria-label="Ollama コンテキスト長 (num_ctx)"
+                            title="num_ctx"
+                            value="@State.LlmSettings.NumCtx"
+                            @onchange="OnNumCtxChangedAsync">
+                        @if (State.LlmSettings.NumCtx is not (8192 or 16384 or 32768))
+                        {
+                            <option value="@State.LlmSettings.NumCtx">ctx @State.LlmSettings.NumCtx</option>
+                        }
+                        <option value="8192">ctx 8192</option>
+                        <option value="16384">ctx 16384</option>
+                        <option value="32768">ctx 32768</option>
+                    </select>
+
                     <label class="header-check">
                         <input type="checkbox"
                                checked="@State.LlmSettings.NoThink"
@@ -152,6 +166,11 @@
 
     private Task OnNoThinkChangedAsync(ChangeEventArgs e) =>
         State.UpdateLlmSettingsAsync(noThink: e.Value is bool b && b);
+
+    private Task OnNumCtxChangedAsync(ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            ? State.UpdateLlmSettingsAsync(numCtx: parsed)
+            : Task.CompletedTask;
 
     private string GetConnectionStatusLabel() => State.ConnectionStatus switch
     {

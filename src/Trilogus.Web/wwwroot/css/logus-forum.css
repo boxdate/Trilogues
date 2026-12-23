@@ -18,12 +18,28 @@
     gap: 8px;
 }
 
+.forum-heading-group {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
 .forum-title {
     margin: 0;
     font-size: 13px;
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--ink-primary);
+}
+
+.forum-phase-status {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .forum-participants {
@@ -211,6 +227,58 @@
     gap: 8px;
 }
 
+.composer-input-wrap {
+    position: relative;
+}
+
+.slash-popup {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(100% + 4px);
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    border-radius: 3px;
+    max-height: 210px;
+    overflow-y: auto;
+    z-index: 20;
+}
+
+.slash-popup-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 10px;
+    cursor: pointer;
+    border-left: 2px solid transparent;
+    font-size: 11.5px;
+}
+
+.slash-popup-item:hover,
+.slash-popup-item.active {
+    background: var(--bg-subtle);
+    border-left-color: var(--accent-brass);
+}
+
+.slash-cmd {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--ink-primary);
+    white-space: nowrap;
+}
+
+.slash-desc {
+    color: var(--ink-secondary);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .composer-textarea {
     min-height: 64px;
     max-height: 150px;
@@ -226,4 +294,49 @@
 
 .composer-actions .btn-extract {
     margin-left: auto;
+}
+
+.composer-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.token-usage {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+}
+
+.token-usage.is-high {
+    color: var(--accent-brass);
+    font-weight: 600;
+}
+
+/* Topic Break Divider */
+.topic-break-entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+}
+
+.topic-break-line {
+    flex: 1 1 auto;
+    height: 0;
+    border-top: 1px solid var(--border-strong);
+}
+
+.topic-break-label {
+    font-size: 11px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+}
+
+.topic-break-remove {
+    padding: 1px 5px;
+    font-size: 10.5px;
+    color: var(--ink-secondary);
 }

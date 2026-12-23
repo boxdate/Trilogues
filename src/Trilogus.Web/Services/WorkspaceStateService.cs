@@ -67,6 +67,7 @@ public sealed class WorkspaceStateService : IDisposable
     public bool IsInitialized { get; private set; }
     public string ActivePresetKey { get; private set; }
     public TrilogusWorkspaceDocument Workspace { get; private set; }
+    public DiscussionPhase CurrentPhase { get; private set; } = DiscussionPhase.Story;
     public LaneDisplayMode LaneMode { get; private set; } = LaneDisplayMode.All6;
     public string? SelectedNodeId { get; private set; }
     public IReadOnlySet<string> RelatedNodeIds => _relatedNodeIds;
@@ -89,6 +90,12 @@ public sealed class WorkspaceStateService : IDisposable
     public bool GlossaryStatusIsError { get; private set; }
 
     public int ProposedNodeCount => Workspace.Nodes.Count(n => n.Status == TrilogusNodeStatus.Proposed);
+    public int? LastPromptTokens { get; private set; }
+    public int? LastOutputTokens { get; private set; }
+    public string? LastDoneReason { get; private set; }
+    public int PromptTokenWarningThreshold => (int)(_llmSettings.NumCtx * 0.70);
+    public bool IsPromptTokenHigh => LastPromptTokens.HasValue && LastPromptTokens.Value > PromptTokenWarningThreshold;
+    public bool SuggestTopicBreakAfterAccept { get; private set; }
 
     public async Task InitializeAsync()
     {
@@ -100,6 +107,7 @@ public sealed class WorkspaceStateService : IDisposable
         var loaded = await _storage.LoadOrDefaultAsync();
         ActivePresetKey = loaded.PresetKey;
         Workspace = loaded.Workspace;
+        CurrentPhase = loaded.CurrentPhase;
         if (loaded.LlmSettings is not null)
         {
             _llmSettings.CopyFrom(loaded.LlmSettings);
@@ -121,6 +129,7 @@ public sealed class WorkspaceStateService : IDisposable
         var preset = BuiltInPresets.GetByKey(presetKey);
         ActivePresetKey = preset.Key;
         Workspace = preset.Workspace;
+        CurrentPhase = DiscussionPhase.Story;
         SelectedNodeId = null;
 
         // Reset base ReqPipeline JSON and synchronize Glossary draft with target preset.
@@ -131,6 +140,10 @@ public sealed class WorkspaceStateService : IDisposable
         GlossaryDraftJson = WorkspaceStorageService.SerializeGlossaryDraft(preset.GlossaryDraft);
         GlossaryStatusMessage = null;
         GlossaryStatusIsError = false;
+        LastPromptTokens = null;
+        LastOutputTokens = null;
+        LastDoneReason = null;
+        SuggestTopicBreakAfterAccept = false;
 
         RefreshDerivedState();
         await PersistAsync();
@@ -141,7 +154,8 @@ public sealed class WorkspaceStateService : IDisposable
         bool? useMock = null,
         string? endpointUrl = null,
         string? modelName = null,
-        bool? noThink = null)
+        bool? noThink = null,
+        int? numCtx = null)
     {
         var endpointOrModelChanged = false;
 
@@ -169,6 +183,12 @@ public sealed class WorkspaceStateService : IDisposable
         if (noThink.HasValue)
         {
             _llmSettings.NoThink = noThink.Value;
+        }
+
+        if (numCtx.HasValue)
+        {
+            _llmSettings.NumCtx = numCtx.Value;
+            _llmSettings.Normalize();
         }
 
         if (endpointOrModelChanged)
@@ -368,14 +388,18 @@ public sealed class WorkspaceStateService : IDisposable
         try
         {
             var prompt = ForumPromptBuilder.BuildGlossaryPrompt(Workspace, BaseReqPipelineDocument);
+            var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Glossary);
             var response = await _llmClient.SendChatAsync(
                 new LlmChatRequest(
                     ForumPromptMode.Glossary,
                     prompt,
                     ExpectJson: true,
                     WorkspaceContext: Workspace,
-                    BaseDocumentContext: BaseReqPipelineDocument),
+                    BaseDocumentContext: BaseReqPipelineDocument,
+                    SystemPrompt: systemPrompt),
                 ct);
+
+            RecordTokenUsage(response);
 
             var cleaned = TrilogusPatchApplier.StripCodeFences(response.Content);
             var parsed = JsonSerializer.Deserialize<GlossaryDraftPayload>(cleaned, ReqPipelineJsonOptions.Default);
@@ -496,6 +520,208 @@ public sealed class WorkspaceStateService : IDisposable
         NotifyStateChanged();
     }
 
+    public async Task InsertTopicBreakAsync()
+    {
+        SuggestTopicBreakAfterAccept = false;
+
+        if (Workspace.Messages.Count > 0
+            && string.Equals(Workspace.Messages[^1].Sender, TrilogusChatSenders.TopicBreak, StringComparison.OrdinalIgnoreCase))
+        {
+            NotifyStateChanged();
+            return;
+        }
+
+        Workspace.Messages.Add(new TrilogusChatMessage
+        {
+            Sender = TrilogusChatSenders.TopicBreak,
+            Text = string.Empty
+        });
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task RemoveMessageAsync(TrilogusChatMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (!Workspace.Messages.Remove(message))
+        {
+            return;
+        }
+
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task ExecuteComposerInputAsync(ForumPromptMode mode, string? input)
+    {
+        if (IsBusy || IsExtractingGlossary)
+        {
+            return;
+        }
+
+        var parsed = SlashCommandParser.Parse(input);
+        if (!parsed.IsSlashCommand)
+        {
+            await SendDiscussionAsync(mode, input);
+            return;
+        }
+
+        if (!parsed.IsValid || !parsed.Kind.HasValue)
+        {
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = TrilogusChatSenders.System,
+                Text = parsed.ErrorMessage ?? "コマンドを解釈できませんでした。"
+            });
+            await PersistAsync();
+            NotifyStateChanged();
+            return;
+        }
+
+        switch (parsed.Kind.Value)
+        {
+            case SlashCommandKind.Next:
+                await AdvancePhaseAsync();
+                break;
+            case SlashCommandKind.Story:
+                await SetPhaseAsync(DiscussionPhase.Story);
+                break;
+            case SlashCommandKind.Ac:
+                await SetPhaseAsync(DiscussionPhase.Ac);
+                break;
+            case SlashCommandKind.Tv:
+                await SetPhaseAsync(DiscussionPhase.Evidence);
+                break;
+            case SlashCommandKind.Extract:
+                await ExtractMapPatchAsync(parsed.Argument);
+                break;
+            case SlashCommandKind.Focus:
+                await ApplyFocusCommandAsync(parsed.Argument!);
+                break;
+            case SlashCommandKind.Break:
+                await InsertTopicBreakAsync();
+                break;
+            case SlashCommandKind.Help:
+                Workspace.Messages.Add(new TrilogusChatMessage
+                {
+                    Sender = TrilogusChatSenders.System,
+                    Text = SlashCommandParser.FormatHelpText()
+                });
+                NotifyStateChanged();
+                break;
+        }
+    }
+
+    public async Task SetPhaseAsync(DiscussionPhase phase)
+    {
+        CurrentPhase = phase;
+        SuggestTopicBreakAfterAccept = false;
+        Workspace.Messages.Add(new TrilogusChatMessage
+        {
+            Sender = TrilogusChatSenders.System,
+            Text = $"フェーズを [{DiscussionPhaseRules.GetStepNumber(phase)}/3 {DiscussionPhaseRules.GetShortLabel(phase)}] へ切り替えました。"
+        });
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    public async Task AdvancePhaseAsync()
+    {
+        var result = DiscussionPhaseRules.TryAdvancePhase(Workspace, CurrentPhase, SelectedNodeId);
+        if (!result.Succeeded)
+        {
+            var lines = new List<string> { "未承認ノードに整合性エラーがあるため完了できません（修正または却下後に再度 /next を実行してください）:" };
+            foreach (var issue in result.BlockingLintIssues)
+            {
+                lines.Add($"- {issue.Message}");
+            }
+
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = TrilogusChatSenders.System,
+                Text = string.Join('\n', lines)
+            });
+            await PersistAsync();
+            NotifyStateChanged();
+            return;
+        }
+
+        CurrentPhase = result.NextPhase;
+        SelectedNodeId = result.NextSelectedNodeId;
+        SuggestTopicBreakAfterAccept = false;
+
+        if (result.AcceptedCount > 0 || result.OtherCandidateIds.Count > 0)
+        {
+            var summary = result.AcceptedCount > 0
+                ? $"提案ノード {result.AcceptedCount}件を承認し、[{DiscussionPhaseRules.GetStepNumber(CurrentPhase)}/3 {DiscussionPhaseRules.GetShortLabel(CurrentPhase)}] へ進みました。"
+                : $"[{DiscussionPhaseRules.GetStepNumber(CurrentPhase)}/3 {DiscussionPhaseRules.GetShortLabel(CurrentPhase)}] へ進みました。";
+
+            if (!string.IsNullOrWhiteSpace(SelectedNodeId))
+            {
+                summary += $" 対象: {SelectedNodeId}";
+            }
+
+            if (result.OtherCandidateIds.Count > 0)
+            {
+                summary += $"\n他の候補: {string.Join(", ", result.OtherCandidateIds)}（切替は /focus <ID>）";
+            }
+
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = TrilogusChatSenders.System,
+                Text = summary
+            });
+        }
+
+        RefreshDerivedState();
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
+    private async Task ApplyFocusCommandAsync(string targetArg)
+    {
+        var trimmed = targetArg.Trim();
+        if (string.Equals(trimmed, "clear", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedNodeId = null;
+            RefreshDerivedState();
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = TrilogusChatSenders.System,
+                Text = "対象ノードの選択を解除しました。"
+            });
+            await PersistAsync();
+            NotifyStateChanged();
+            return;
+        }
+
+        var match = Workspace.Nodes.FirstOrDefault(n =>
+            string.Equals(n.Id, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+        {
+            Workspace.Messages.Add(new TrilogusChatMessage
+            {
+                Sender = TrilogusChatSenders.System,
+                Text = $"ノード '{trimmed}' が見つかりません。"
+            });
+            NotifyStateChanged();
+            return;
+        }
+
+        SelectedNodeId = match.Id;
+        RefreshDerivedState();
+        Workspace.Messages.Add(new TrilogusChatMessage
+        {
+            Sender = TrilogusChatSenders.System,
+            Text = $"対象ノードを {match.Id}（{match.Title}）に設定しました。"
+        });
+        await PersistAsync();
+        NotifyStateChanged();
+    }
+
     public async Task SendDiscussionAsync(ForumPromptMode mode, string? poInput)
     {
         if (IsBusy || IsExtractingGlossary)
@@ -508,7 +734,7 @@ public sealed class WorkspaceStateService : IDisposable
         {
             Workspace.Messages.Add(new TrilogusChatMessage
             {
-                Sender = "po",
+                Sender = TrilogusChatSenders.Po,
                 Text = trimmed
             });
         }
@@ -517,7 +743,15 @@ public sealed class WorkspaceStateService : IDisposable
             return;
         }
 
-        var prompt = ForumPromptBuilder.BuildChatPrompt(mode, Workspace);
+        SuggestTopicBreakAfterAccept = false;
+
+        var prompt = ForumPromptBuilder.BuildChatPrompt(
+            mode,
+            Workspace,
+            focusedNodeIds: RelatedNodeIds,
+            currentPhase: CurrentPhase,
+            selectedNodeId: SelectedNodeId);
+        var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(mode);
         var busyText = mode switch
         {
             ForumPromptMode.Cicero => "キケロが整理中...",
@@ -528,13 +762,18 @@ public sealed class WorkspaceStateService : IDisposable
         await RunLlmOperationAsync(
             busyText,
             ct => _llmClient.SendChatAsync(
-                new LlmChatRequest(mode, prompt, ExpectJson: false, WorkspaceContext: Workspace),
+                new LlmChatRequest(
+                    mode,
+                    prompt,
+                    ExpectJson: false,
+                    WorkspaceContext: Workspace,
+                    SystemPrompt: systemPrompt),
                 ct),
             response =>
             {
                 Workspace.Messages.Add(new TrilogusChatMessage
                 {
-                    Sender = "ai",
+                    Sender = TrilogusChatSenders.Ai,
                     Text = response.Content
                 });
             });
@@ -552,17 +791,30 @@ public sealed class WorkspaceStateService : IDisposable
         {
             Workspace.Messages.Add(new TrilogusChatMessage
             {
-                Sender = "po",
+                Sender = TrilogusChatSenders.Po,
                 Text = trimmed
             });
+            SuggestTopicBreakAfterAccept = false;
         }
 
-        var prompt = ForumPromptBuilder.BuildChatPrompt(ForumPromptMode.Json, Workspace, trimmed);
+        var prompt = ForumPromptBuilder.BuildChatPrompt(
+            ForumPromptMode.Json,
+            Workspace,
+            trimmed,
+            focusedNodeIds: RelatedNodeIds,
+            currentPhase: CurrentPhase,
+            selectedNodeId: SelectedNodeId);
+        var systemPrompt = ForumPromptBuilder.BuildSystemPrompt(ForumPromptMode.Json);
 
         await RunLlmOperationAsync(
             "6レーン差分を抽出中...",
             ct => _llmClient.SendChatAsync(
-                new LlmChatRequest(ForumPromptMode.Json, prompt, ExpectJson: true, WorkspaceContext: Workspace),
+                new LlmChatRequest(
+                    ForumPromptMode.Json,
+                    prompt,
+                    ExpectJson: true,
+                    WorkspaceContext: Workspace,
+                    SystemPrompt: systemPrompt),
                 ct),
             response =>
             {
@@ -581,6 +833,11 @@ public sealed class WorkspaceStateService : IDisposable
                 if (result.DroppedSystemRequirementCount > 0)
                 {
                     msg += $"\nAC止め境界のため system_requirement（{result.DroppedSystemRequirementCount}件）を破棄しました。";
+                }
+
+                if (result.SkippedUnknownKinds.Count > 0)
+                {
+                    msg += $"\n未知の kind（{result.SkippedUnknownKinds.Count}件: {string.Join(", ", result.SkippedUnknownKinds)}）をスキップしました。";
                 }
 
                 Workspace.Messages.Add(new TrilogusChatMessage
@@ -643,9 +900,11 @@ public sealed class WorkspaceStateService : IDisposable
 
         Workspace.Messages.Add(new TrilogusChatMessage
         {
-            Sender = "system",
+            Sender = TrilogusChatSenders.System,
             Text = $"提案ノード {acceptedCount}件を承認し、確定IDを採番しました。"
         });
+
+        SuggestTopicBreakAfterAccept = true;
 
         RefreshDerivedState();
         await PersistAsync();
@@ -808,6 +1067,7 @@ public sealed class WorkspaceStateService : IDisposable
         try
         {
             var response = await operation(_activeCts.Token);
+            RecordTokenUsage(response);
             onSuccess(response);
         }
         catch (OperationCanceledException)
@@ -943,7 +1203,17 @@ public sealed class WorkspaceStateService : IDisposable
         return $"E-{(max + 1).ToString(CultureInfo.InvariantCulture)}";
     }
 
-    private Task PersistAsync() => _storage.SaveAsync(ActivePresetKey, Workspace, _llmSettings, GlossaryDraftJson);
+    private void RecordTokenUsage(LlmChatResponse response)
+    {
+        if (response.PromptTokens.HasValue || response.OutputTokens.HasValue || !string.IsNullOrWhiteSpace(response.DoneReason))
+        {
+            LastPromptTokens = response.PromptTokens;
+            LastOutputTokens = response.OutputTokens;
+            LastDoneReason = response.DoneReason;
+        }
+    }
+
+    private Task PersistAsync() => _storage.SaveAsync(ActivePresetKey, Workspace, _llmSettings, GlossaryDraftJson, CurrentPhase);
 
     private void NotifyStateChanged() => OnChange?.Invoke();
 
